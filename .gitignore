@@ -3,3 +3,4 @@ build/
 local.properties
 *.jks
 .idea/
+app/src/main/res/raw/ytdlp

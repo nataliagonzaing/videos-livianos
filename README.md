@@ -2,7 +2,7 @@
 
 App para Android que descarga un video desde su enlace y lo deja listo para mandar por Discord o WhatsApp.
 
-**[Descargar la app](../../releases/latest/download/VideosLivianos.apk)** (Android 10 o más nuevo)
+**[Descargar la app](../../releases/latest/download/VideosLivianos.apk)** (Android 10 o más nuevo, 64 bits)
 
 ## Cómo se usa
 
@@ -19,7 +19,7 @@ Si el video ya entra en ese peso, se guarda sin recomprimir.
 
 ## Cómo funciona
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) descarga el video.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) descarga el video. Cada versión de la app incluye la última oficial, verificada al compilar; la app no baja programas por su cuenta.
 - [FFmpeg](https://ffmpeg.org) lo comprime en dos pasadas. Calcula la calidad según la duración: *bits disponibles / segundos*.
 - [youtubedl-android](https://github.com/yausername/youtubedl-android) permite usar los dos dentro de la app.
 - La tipografía es [Archivo](https://github.com/Omnibus-Type/Archivo), con licencia OFL.

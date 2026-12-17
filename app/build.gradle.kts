@@ -14,9 +14,8 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0.$versionCode"
         ndk {
-            // Celulares de 64 y de 32 bits. El emulador de pruebas usa x86_64.
-            abiFilters += if (System.getenv("PARA_EMULADOR") == "1") listOf("x86_64")
-                          else listOf("arm64-v8a", "armeabi-v7a")
+            // Celulares de 64 bits. El emulador de pruebas usa x86_64.
+            abiFilters += if (System.getenv("PARA_EMULADOR") == "1") "x86_64" else "arm64-v8a"
         }
     }
 

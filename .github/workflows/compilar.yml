@@ -21,6 +21,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.3
+      - name: Incluir yt-dlp
+        run: bash herramientas/traer-ytdlp.sh
       - name: Preparar la firma
         env:
           LLAVE: ${{ secrets.LLAVE_BASE64 }}
@@ -28,6 +30,9 @@ jobs:
           if [ -n "$LLAVE" ]; then
             echo "$LLAVE" | base64 -d > "$RUNNER_TEMP/llave.jks"
             echo "LLAVE_ARCHIVO=$RUNNER_TEMP/llave.jks" >> "$GITHUB_ENV"
+            echo "Firma propia: sí"
+          else
+            echo "::warning::Firma propia: no (faltan los secretos)"
           fi
       - name: Compilar
         env:
@@ -39,5 +44,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk VideosLivianos.apk
           ls -lh VideosLivianos.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify --print-certs VideosLivianos.apk
+          sha256sum VideosLivianos.apk
           gh release create "v1.0.$GITHUB_RUN_NUMBER" VideosLivianos.apk \
             --title "Videos Livianos 1.0.$GITHUB_RUN_NUMBER" --notes "Descargá VideosLivianos.apk e instalalo." --latest

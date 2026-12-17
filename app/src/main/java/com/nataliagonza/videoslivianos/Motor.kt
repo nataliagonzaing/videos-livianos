@@ -32,25 +32,19 @@ class Motor(private val app: Context) {
     }
 
     private fun preparar() = synchronized(candado) {
+        // Al instalar una versión nueva de la app, usa el yt-dlp que viene con ella
+        val prefs = app.getSharedPreferences("motor", Context.MODE_PRIVATE)
+        val version = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
+        if (prefs.getLong("version", 0) != version) {
+            File(app.noBackupFilesDir, "youtubedl-android/yt-dlp").deleteRecursively()
+        }
         try {
             YoutubeDL.getInstance().init(app)
             FFmpeg.getInstance().init(app)
         } catch (e: Exception) {
             throw Falla("No pude iniciar", e.toString())
         }
-        // Las páginas cambian seguido: yt-dlp se actualiza una vez por día
-        val prefs = app.getSharedPreferences("motor", Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - prefs.getLong("actualizado", 0) > UN_DIA) actualizar()
-    }
-
-    private fun actualizar() {
-        try {
-            YoutubeDL.getInstance().updateYoutubeDL(app)
-            app.getSharedPreferences("motor", Context.MODE_PRIVATE).edit()
-                .putLong("actualizado", System.currentTimeMillis()).apply()
-        } catch (_: Exception) {
-            // Sin actualización se sigue con la versión que ya está
-        }
+        prefs.edit().putLong("version", version).apply()
     }
 
     // ---------- 1. Previsualizar ----------
@@ -58,7 +52,7 @@ class Motor(private val app: Context) {
     fun previsualizar(url: String): Previa {
         preparar()
         revisar()
-        val texto = conReintento {
+        val texto = explicando {
             YoutubeDL.getInstance()
                 .execute(pedido(url).addOption("--dump-json"), PROCESO, null).out
         }
@@ -95,22 +89,12 @@ class Motor(private val app: Context) {
         null
     }
 
-    /** Si falla, actualiza yt-dlp y prueba una vez más. */
-    private fun <T> conReintento(accion: () -> T): T {
-        try {
-            return accion()
-        } catch (e: Exception) {
-            revisar()
-            if (explicar(e.message) != GENERICO) throw Falla(explicar(e.message), e.message.orEmpty())
-        }
-        synchronized(candado) { actualizar() }
+    /** Traduce los errores de yt-dlp a un mensaje corto. */
+    private fun <T> explicando(accion: () -> T): T = try {
+        accion()
+    } catch (e: Exception) {
         revisar()
-        try {
-            return accion()
-        } catch (e: Exception) {
-            revisar()
-            throw Falla(explicar(e.message), e.message.orEmpty())
-        }
+        throw Falla(explicar(e.message), e.message.orEmpty())
     }
 
     private fun explicar(error: String?): String {
@@ -123,7 +107,7 @@ class Motor(private val app: Context) {
             "private" in e || "log in" in e || "login" in e || "sign in" in e ||
                 "cookies" in e -> "Es privado o pide iniciar sesión"
             "no space left" in e -> "No hay espacio en el celular"
-            else -> GENERICO
+            else -> "No se pudo bajar"
         }
     }
 
@@ -155,7 +139,7 @@ class Motor(private val app: Context) {
         } catch (_: Exception) {
             revisar()
             carpeta.listFiles()?.forEach { it.delete() }
-            conReintento { bajar(pedido(url)) }
+            explicando { bajar(pedido(url)) }
         }
         revisar()
         return carpeta.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }
@@ -256,7 +240,5 @@ class Motor(private val app: Context) {
     companion object {
         private val candado = Any()
         private const val PROCESO = "video"
-        private const val UN_DIA = 24 * 60 * 60 * 1000L
-        private const val GENERICO = "No se pudo bajar"
     }
 }
