@@ -119,6 +119,7 @@ class Motor(private val app: Context) {
             "unsupported url" in e || "is not a valid url" in e -> "Ese enlace no sirve"
             "unable to resolve" in e || "no address associated" in e ||
                 "network is unreachable" in e || "name resolution" in e -> "Sin conexión"
+            "not a bot" in e || "too many requests" in e || "429" in e -> "La página pide esperar un rato"
             "private" in e || "log in" in e || "login" in e || "sign in" in e ||
                 "cookies" in e -> "Es privado o pide iniciar sesión"
             "no space left" in e -> "No hay espacio en el celular"

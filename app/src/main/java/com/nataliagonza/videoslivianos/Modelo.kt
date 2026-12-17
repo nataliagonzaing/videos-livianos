@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /** A dónde va el video: define el peso máximo y las apps que lo reciben. */
 enum class Destino(val nombre: String, val megas: Int, val icono: Int, val paquetes: List<String>) {
@@ -50,6 +51,7 @@ object Tablero {
         private set
 
     fun poner(nuevo: Estado) {
+        if (nuevo is Estado.Error) Log.w("Videos", "${nuevo.mensaje}: ${nuevo.detalle.take(1500)}")
         principal.post {
             estado = nuevo
             oyente?.invoke(nuevo)

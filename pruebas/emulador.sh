@@ -50,4 +50,10 @@ adb shell content query --uri content://media/external/video/media --projection 
 adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=jNQXAC9IVRw'"
 esperar "hasta 19 megas" 120 && echo "YouTube: previsualización OK"
 foto 7-youtube
+adb logcat -d -s Videos:W | tail -20
+
+# Deja una miniatura de todas las capturas en el registro, para verlas sin bajar nada
+i=0; for c in capturas/[1-7]*.png; do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
+ffmpeg -v error -y -i servidor/c%d.png -vf "scale=300:-2,tile=${i}x1" -frames:v 1 -q:v 5 servidor/hoja.jpg
+echo "HOJA-INICIO"; base64 -w 1000 servidor/hoja.jpg; echo "HOJA-FIN"
 exit 0
