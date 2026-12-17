@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Recorre la app como una persona: comparte un enlace, elige Discord y espera el resultado.
+set -u
+APP=com.nataliagonza.videoslivianos
+mkdir -p capturas servidor
+
+foto() { adb exec-out screencap -p > "capturas/$1.png"; }
+pantalla() { adb shell uiautomator dump /sdcard/v.xml >/dev/null 2>&1; adb exec-out cat /sdcard/v.xml; }
+esperar() {  # $1 = texto buscado, $2 = segundos
+  for _ in $(seq "$(($2 / 3))"); do
+    X=$(pantalla)
+    grep -q "$1" <<<"$X" && return 0
+    if grep -q "Copiar el error\|Reintentar" <<<"$X"; then break; fi
+    sleep 3
+  done
+  foto "falla"; echo "No apareció: $1"; pantalla | grep -oE '(text|content-desc)="[^"]+"'
+  adb logcat -d | grep -iE "AndroidRuntime|$APP" | tail -40
+  return 1
+}
+tocar() {
+  local c
+  c=$(pantalla | tr '>' '\n' | grep "$1" | grep -oE 'bounds="[^"]+"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ')
+  read -r a b x y <<<"$c"
+  adb shell input tap $(((a + x) / 2)) $(((b + y) / 2))
+}
+
+# Video de prueba de 60 MB servido desde esta misma máquina
+ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=60:d=60,noise=alls=25:allf=t" \
+  -f lavfi -i "sine=d=60" -c:v libx264 -preset ultrafast -b:v 8M -c:a aac servidor/semaforo.mp4
+python3 -m http.server 8000 -d servidor >/dev/null 2>&1 &
+
+adb install -r app/build/outputs/apk/debug/app-debug.apk || exit 1
+adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n $APP/.MainActivity
+esperar "Pegar enlace" 60 || exit 1
+foto 1-inicio
+
+adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'Mira http://10.0.2.2:8000/semaforo.mp4'"
+sleep 2; foto 2-buscando
+esperar "hasta 19 megas" 180 || exit 1
+foto 3-previa
+tocar "hasta 19 megas"
+sleep 12; foto 4-progreso
+esperar 'content-desc="Compartir"' 600 || exit 1
+foto 5-listo
+tocar 'content-desc="Volver"'; sleep 3; foto 6-historial
+adb shell content query --uri content://media/external/video/media --projection _display_name:_size:relative_path
+
+# YouTube suele bloquear a los servidores: se anota el resultado, pero no hace fallar la prueba
+adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=jNQXAC9IVRw'"
+esperar "hasta 19 megas" 120 && echo "YouTube: previsualización OK"
+foto 7-youtube
+exit 0
