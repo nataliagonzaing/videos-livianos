@@ -46,8 +46,10 @@ class Historial(private val app: Context) {
             File(imagenes, "${v.id}.jpg").outputStream().use { chica.compress(Bitmap.CompressFormat.JPEG, 82, it) }
         }
         val lista = lista()
-        lista.drop(MAXIMO - 1).forEach { File(imagenes, "${it.id}.jpg").delete() }
-        escribir(listOf(v) + lista.take(MAXIMO - 1))
+        // Al llenarse salen los más viejos, pero nunca los favoritos
+        val salen = lista.filter { !it.favorito }.drop(MAXIMO - 1).toSet()
+        salen.forEach { File(imagenes, "${it.id}.jpg").delete() }
+        escribir(listOf(v) + (lista - salen))
         return v
     }
 
@@ -69,7 +71,8 @@ class Historial(private val app: Context) {
         return (0 until json.length()).map { i ->
             val o = json.getJSONObject(i)
             Guardado(o.getLong("id"), o.getString("titulo"), Uri.parse(o.getString("uri")),
-                Destino.valueOf(o.getString("destino")), o.getLong("original"), o.getLong("peso"))
+                Destino.valueOf(o.getString("destino")), o.getLong("original"), o.getLong("peso"),
+                o.optBoolean("favorito"))
         }
     }
 
@@ -89,6 +92,11 @@ class Historial(private val app: Context) {
         true
     }
 
+    fun marcar(v: Guardado, favorito: Boolean) {
+        v.favorito = favorito
+        escribir(lista().onEach { if (it.id == v.id) it.favorito = favorito })
+    }
+
     fun borrar(v: Guardado) {
         try {
             app.contentResolver.delete(v.uri, null, null)
@@ -102,7 +110,8 @@ class Historial(private val app: Context) {
         val json = JSONArray()
         videos.forEach { v ->
             json.put(JSONObject().put("id", v.id).put("titulo", v.titulo).put("uri", v.uri.toString())
-                .put("destino", v.destino.name).put("original", v.pesoOriginal).put("peso", v.peso))
+                .put("destino", v.destino.name).put("original", v.pesoOriginal).put("peso", v.peso)
+                .put("favorito", v.favorito))
         }
         prefs.edit().putString("videos", json.toString()).apply()
     }

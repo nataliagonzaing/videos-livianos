@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var raiz: FrameLayout
     private lateinit var historial: Historial
     private var busqueda: Motor? = null
+    private var soloFavoritos = false
 
     // Partes de la pantalla de progreso, para actualizarlas sin volver a dibujar todo
     private var progreso: Progreso? = null
@@ -66,8 +67,9 @@ class MainActivity : Activity() {
 
     @Deprecated("Alcanza para una sola pantalla")
     override fun onBackPressed() {
-        when (Tablero.estado) {
-            is Estado.Inicio, is Estado.Trabajando -> moveTaskToBack(true)
+        when {
+            Tablero.estado is Estado.Inicio && soloFavoritos -> filtrar(false)
+            Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando -> moveTaskToBack(true)
             else -> inicio()
         }
     }
@@ -108,6 +110,11 @@ class MainActivity : Activity() {
             }
             runOnUiThread { if (busqueda === motor && resultado != null) Tablero.poner(resultado) }
         }
+    }
+
+    private fun filtrar(favoritos: Boolean) {
+        soloFavoritos = favoritos
+        dibujar(Tablero.estado)
     }
 
     private fun pegar() {
@@ -186,14 +193,53 @@ class MainActivity : Activity() {
         val col = columna()
         col.addView(VistaV(this).apply { contentDescription = getString(R.string.app_name) }, caja(MATCH_PARENT, 140, 12))
         col.addView(campo(""), caja(MATCH_PARENT, 60, 32))
-        val videos = historial.lista()
+        val todos = historial.lista()
+        val videos = if (soloFavoritos) todos.filter { it.favorito } else todos
+        if (todos.isNotEmpty()) col.addView(LinearLayout(this).apply {
+            addView(pestana(R.drawable.ic_galeria, "Todos", !soloFavoritos) { filtrar(false) }, peso())
+            addView(pestana(R.drawable.ic_estrella_llena, "Favoritos", soloFavoritos) { filtrar(true) }, peso())
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 28))
+        if (todos.isNotEmpty() && videos.isEmpty()) {
+            col.addView(resorte())
+            col.addView(icono(R.drawable.ic_estrella, LINEA).apply { contentDescription = "Sin favoritos" },
+                caja(MATCH_PARENT, 96, 24))
+            col.addView(resorte())
+        }
         videos.chunked(2).forEachIndexed { n, par ->
             val fila = LinearLayout(this)
             par.forEachIndexed { i, v -> fila.addView(tarjeta(v), peso().apply { if (i == 1) leftMargin = dp(14) }) }
             if (par.size == 1) fila.addView(View(this), peso().apply { leftMargin = dp(14) })
-            col.addView(fila, caja(MATCH_PARENT, WRAP_CONTENT, if (n == 0) 44 else 20))
+            col.addView(fila, caja(MATCH_PARENT, WRAP_CONTENT, if (todos.isNotEmpty() && n == 0) 20 else 16))
         }
         return ScrollView(this).apply { isFillViewport = true; addView(col) }
+    }
+
+    /** Filtro de la galería: un ícono con una línea rosa debajo cuando está elegido. */
+    private fun pestana(recurso: Int, nombre: String, elegida: Boolean, accion: () -> Unit): View =
+        columna(0).apply {
+            contentDescription = nombre
+            isSelected = elegida
+            isClickable = true
+            setOnClickListener { accion() }
+            addView(icono(recurso, if (elegida) ROSA else SUAVE).apply { setPadding(0, dp(12), 0, dp(12)) },
+                caja(MATCH_PARENT, 50, 0))
+            addView(View(context).apply { setBackgroundColor(if (elegida) ROSA else LINEA) }, caja(MATCH_PARENT, 3, 0))
+        }
+
+    private fun estrella(v: Guardado): ImageView {
+        fun pintar(e: ImageView) {
+            e.setImageResource(if (v.favorito) R.drawable.ic_estrella_llena else R.drawable.ic_estrella)
+            e.setColorFilter(if (v.favorito) ROSA else CLARO)
+            e.contentDescription = if (v.favorito) "Sacar de favoritos" else "Agregar a favoritos"
+        }
+        val e = boton(R.drawable.ic_estrella, "") {}
+        pintar(e)
+        e.setOnClickListener {
+            historial.marcar(v, !v.favorito)
+            pintar(e)
+            if (soloFavoritos && Tablero.estado is Estado.Inicio) dibujar(Tablero.estado)
+        }
+        return e
     }
 
     private fun tarjeta(v: Guardado): View = columna(0).apply {
@@ -206,6 +252,8 @@ class MainActivity : Activity() {
                 setBackgroundColor(FONDO)
                 addView(iconoDestino(v.destino), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START))
+            addView(estrella(v).apply { setBackgroundColor(FONDO and 0xB0FFFFFF.toInt()) },
+                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
         })
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -297,6 +345,8 @@ class MainActivity : Activity() {
     private fun pantallaListo(v: Guardado): View = columna().apply {
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_volver, "Volver") { inicio() })
+            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(estrella(v))
         })
         // Usa todo el alto libre, así los videos verticales se ven completos
         addView(Reproductor(context, v.uri, historial.imagen(v)) { abrirAfuera(v) },

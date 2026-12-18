@@ -25,6 +25,7 @@ class Guardado(
     val destino: Destino,
     val pesoOriginal: Long,
     val peso: Long,
+    var favorito: Boolean = false,
 )
 
 /** Error con un mensaje corto para mostrar y el detalle técnico aparte. */
