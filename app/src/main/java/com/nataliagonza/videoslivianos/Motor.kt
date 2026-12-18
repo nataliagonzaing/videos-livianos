@@ -3,7 +3,9 @@ package com.nataliagonza.videoslivianos
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -108,7 +110,7 @@ class Motor(private val app: Context) {
                 "network is unreachable" in e || "name resolution" in e -> "Sin conexión"
             "not a bot" in e || "too many requests" in e || "429" in e -> "La página pide esperar un rato"
             "private" in e || "log in" in e || "login" in e || "sign in" in e ||
-                "cookies" in e -> "Es privado o pide iniciar sesión"
+                "cookies" in e -> PIDE_SESION
             "no space left" in e -> "No hay espacio en el celular"
             else -> "No se pudo bajar"
         }
@@ -158,11 +160,65 @@ class Motor(private val app: Context) {
         return destino
     }
 
-    /** Trae un video que ya está en el celular, para recortarlo o comprimirlo. */
+    /** Abre un video del celular. Lo copia, porque el permiso para leerlo es solo por un rato. */
+    fun traer(uri: Uri): Previa {
+        espera.deleteRecursively()
+        espera.mkdirs()
+        var nombre = "Video"
+        var peso = 0L
+        try {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use {
+                    if (it.moveToFirst()) {
+                        nombre = it.getString(0) ?: nombre
+                        peso = it.getLong(1)
+                    }
+                }
+        } catch (_: Exception) {
+            // Sin nombre ni peso se puede seguir igual
+        }
+        // Además de la copia tiene que quedar lugar para el resultado
+        if (peso + 150_000_000 > espera.usableSpace) throw Falla("No hay espacio en el celular")
+        val copia = File(espera, "video.mp4")
+        try {
+            app.contentResolver.openInputStream(uri)!!.use { entrada ->
+                copia.outputStream().use { salida ->
+                    val bloque = ByteArray(1 shl 18)
+                    while (true) {
+                        revisar()
+                        val n = entrada.read(bloque)
+                        if (n < 0) break
+                        salida.write(bloque, 0, n)
+                    }
+                }
+            }
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            throw Falla("No pude abrir el video", e.toString())
+        }
+        val lector = MediaMetadataRetriever()
+        try {
+            lector.setDataSource(copia.path)
+            val duracion = lector.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+            if (duracion <= 0 || lector.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == null)
+                throw Falla("No pude abrir el video", "Duración: $duracion")
+            val titulo = nombre.substringBeforeLast('.').ifBlank { "Video" }
+            return Previa("", titulo, duracion / 1000, lector.getFrameAtTime(0)).apply { archivo = copia }
+        } catch (e: RuntimeException) {
+            throw Falla("No pude abrir el video", e.toString())
+        } finally {
+            lector.release()
+        }
+    }
+
+    /** Prepara un video que ya está en el celular, para recortarlo o comprimirlo. */
     fun copiar(uri: Uri): File {
         preparar()
         carpeta.deleteRecursively()
         carpeta.mkdirs()
+        // Los archivos propios se usan directo, sin duplicarlos
+        if (uri.scheme == "file") return File(uri.path!!).takeIf { it.exists() } ?: throw Falla("No encontré el video")
         val copia = File(carpeta, "video.mp4")
         try {
             app.contentResolver.openInputStream(uri)!!.use { entrada -> copia.outputStream().use { entrada.copyTo(it) } }
@@ -275,5 +331,6 @@ class Motor(private val app: Context) {
     companion object {
         private val candado = Any()
         private const val PROCESO = "video"
+        const val PIDE_SESION = "Es privado o pide iniciar sesión"
     }
 }

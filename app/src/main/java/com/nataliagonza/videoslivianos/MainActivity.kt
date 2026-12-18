@@ -14,6 +14,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -82,7 +83,57 @@ class MainActivity : Activity() {
     // ---------- Acciones ----------
 
     private fun recibir(i: Intent) {
-        if (i.action == Intent.ACTION_SEND) i.getStringExtra(Intent.EXTRA_TEXT)?.let(::buscar)
+        if (i.action != Intent.ACTION_SEND) return
+        @Suppress("DEPRECATION")
+        val video = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        if (video != null && i.type?.startsWith("video/") == true) abrirDelCelular(video)
+        else i.getStringExtra(Intent.EXTRA_TEXT)?.let(::buscar)
+    }
+
+    /** Abre el selector de Android: la app recibe solo el video elegido, sin pedir permiso a la galería. */
+    private fun elegirDelCelular() {
+        val clasico = Intent(Intent.ACTION_GET_CONTENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE)
+        val selector = if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES).setType("video/*") else clasico
+        try {
+            startActivityForResult(selector, ELEGIR)
+        } catch (_: Exception) {
+            startActivityForResult(clasico, ELEGIR)
+        }
+    }
+
+    @Deprecated("Alcanza para una sola pantalla")
+    override fun onActivityResult(pedido: Int, resultado: Int, datos: Intent?) {
+        super.onActivityResult(pedido, resultado, datos)
+        if (pedido == ELEGIR && resultado == RESULT_OK) datos?.data?.let(::abrirDelCelular)
+    }
+
+    private fun abrirDelCelular(uri: Uri) {
+        enSegundoPlano("") { motor -> motor.traer(uri).let { Estado.Cortar(it, it.archivo!!) } }
+    }
+
+    /** Hace una tarea larga mientras la V late; si se cancela o empieza otra, descarta el resultado. */
+    private fun enSegundoPlano(url: String, tarea: (Motor) -> Estado) {
+        if (Tablero.estado is Estado.Trabajando) {
+            Toast.makeText(this, "Esperá a que termine", Toast.LENGTH_SHORT).show()
+            return
+        }
+        busqueda?.cancelar()
+        val motor = Motor(applicationContext)
+        busqueda = motor
+        Tablero.poner(Estado.Buscando(url))
+        val reintento = url.ifEmpty { null }
+        thread {
+            val resultado = try {
+                tarea(motor)
+            } catch (_: InterruptedException) {
+                null
+            } catch (e: Falla) {
+                Estado.Error(e.message!!, e.detalle, reintento)
+            } catch (e: Exception) {
+                Estado.Error("Algo falló", e.stackTraceToString(), reintento)
+            }
+            runOnUiThread { if (busqueda === motor && resultado != null) Tablero.poner(resultado) }
+        }
     }
 
     private fun inicio() {
@@ -99,21 +150,23 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Copiá un enlace", Toast.LENGTH_SHORT).show()
             return
         }
-        busqueda?.cancelar()
-        val motor = Motor(applicationContext)
-        busqueda = motor
-        Tablero.poner(Estado.Buscando(url))
-        thread {
-            val resultado = try {
+        val host = Uri.parse(url).host.orEmpty().lowercase()
+        if (host.endsWith("instagram.com") && "/stories/" in url) {
+            Tablero.poner(Estado.Afuera(url, "Instagram", "Instagram no deja bajar historias",
+                "Si es tuya, guardala ahí y elegila acá"))
+            return
+        }
+        enSegundoPlano(url) { motor ->
+            try {
                 Estado.Elegir(motor.previsualizar(url))
-            } catch (_: InterruptedException) {
-                null
             } catch (e: Falla) {
-                Estado.Error(e.message!!, e.detalle, url)
-            } catch (e: Exception) {
-                Estado.Error("Algo falló", e.stackTraceToString(), url)
+                // Se intenta igual, por si algún día Reddit lo vuelve a permitir
+                val bloqueado = e.message == Motor.PIDE_SESION
+                if (bloqueado && (host.endsWith("reddit.com") || host.endsWith("redd.it")))
+                    Estado.Afuera(url, "Reddit", "Reddit no deja bajarlo desde acá",
+                        "Ahí tocá Compartir y Descargar. Después elegilo acá")
+                else throw e
             }
-            runOnUiThread { if (busqueda === motor && resultado != null) Tablero.poner(resultado) }
         }
     }
 
@@ -157,7 +210,8 @@ class MainActivity : Activity() {
 
     private fun volverAElegir(previa: Previa) {
         previa.recorte = null
-        Tablero.poner(Estado.Elegir(previa))
+        // Un video del celular no tiene previsualización a la que volver
+        if (previa.url.isEmpty()) inicio() else Tablero.poner(Estado.Elegir(previa))
     }
 
     private fun recortar(v: Guardado, recorte: Recorte) {
@@ -233,6 +287,7 @@ class MainActivity : Activity() {
             is Estado.Listo -> pantallaListo(e.video)
             is Estado.Recortar -> pantallaRecortar(e)
             is Estado.Cortar -> pantallaCortar(e)
+            is Estado.Afuera -> pantallaAfuera(e)
             is Estado.Error -> pantallaError(e)
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
@@ -240,7 +295,12 @@ class MainActivity : Activity() {
     private fun pantallaInicio(): View {
         val col = columna()
         col.addView(VistaV(this).apply { contentDescription = getString(R.string.app_name) }, caja(MATCH_PARENT, 140, 12))
-        col.addView(campo(""), caja(MATCH_PARENT, 60, 32))
+        col.addView(LinearLayout(this).apply {
+            addView(campo(""), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(boton(R.drawable.ic_celular, "Elegir un video del celular") { elegirDelCelular() }
+                .apply { background = panel() },
+                LinearLayout.LayoutParams(dp(60), MATCH_PARENT).apply { leftMargin = dp(10) })
+        }, caja(MATCH_PARENT, 60, 32))
         val todos = historial.lista()
         val videos = if (soloFavoritos) todos.filter { it.favorito } else todos
         if (todos.isNotEmpty()) col.addView(LinearLayout(this).apply {
@@ -315,7 +375,10 @@ class MainActivity : Activity() {
     }
 
     private fun pantallaBuscando(e: Estado.Buscando): View = columna().apply {
-        addView(campo(e.url), caja(MATCH_PARENT, 60, 12))
+        addView(if (e.url.isEmpty()) LinearLayout(context).apply {
+            gravity = Gravity.END
+            addView(boton(R.drawable.ic_cerrar, "Cancelar") { inicio() })
+        } else campo(e.url), caja(MATCH_PARENT, 60, 12))
         addView(resorte())
         addView(VistaV(context).apply { latiendo = true; contentDescription = "Buscando el video" },
             caja(MATCH_PARENT, 200, 0))
@@ -533,6 +596,35 @@ class MainActivity : Activity() {
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 24))
     }
 
+    private fun pantallaAfuera(e: Estado.Afuera): View = columna().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { inicio() }) },
+            caja(MATCH_PARENT, WRAP_CONTENT, 0))
+        addView(resorte())
+        addView(icono(R.drawable.ic_celular, ROSA), LinearLayout.LayoutParams(dp(110), dp(110)))
+        addView(texto(e.mensaje, 26f, 820, 112).apply { gravity = Gravity.CENTER }, caja(MATCH_PARENT, WRAP_CONTENT, 24))
+        addView(texto(e.consejo, 17f, 450, color = SUAVE).apply { gravity = Gravity.CENTER },
+            caja(MATCH_PARENT, WRAP_CONTENT, 12))
+        addView(resorte())
+        addView(botonGrande(R.drawable.ic_abrir, "Abrir ${e.pagina}") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url)))
+            } catch (_: Exception) {
+                Toast.makeText(context, "No pude abrirlo", Toast.LENGTH_SHORT).show()
+            }
+        }, caja(MATCH_PARENT, 84, 16))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = panel()
+            isClickable = true
+            contentDescription = "Elegir video"
+            setOnClickListener { elegirDelCelular() }
+            addView(icono(R.drawable.ic_celular, CLARO), LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(texto("Elegir video", 19f, 750, 108), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                .apply { leftMargin = dp(12) })
+        }, caja(MATCH_PARENT, 72, 14, 24))
+    }
+
     private fun pantallaError(e: Estado.Error): View = columna().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { inicio() }) })
@@ -665,5 +757,9 @@ class MainActivity : Activity() {
     private fun megas(bytes: Long): String {
         val m = bytes / 1e6
         return if (m >= 10) "%.0f".format(m) else "%.1f".format(Locale("es", "AR"), m)
+    }
+
+    private companion object {
+        const val ELEGIR = 2
     }
 }

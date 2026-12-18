@@ -53,6 +53,8 @@ sealed class Estado {
     class Listo(val video: Guardado) : Estado()
     class Recortar(val video: Guardado, var recorte: Recorte? = null) : Estado()
     class Cortar(val previa: Previa, val archivo: File) : Estado()
+    /** La página no deja bajarlo desde acá: hay que guardarlo desde su propia app. */
+    class Afuera(val url: String, val pagina: String, val mensaje: String, val consejo: String) : Estado()
     class Error(val mensaje: String, val detalle: String, val url: String?) : Estado()
 }
 

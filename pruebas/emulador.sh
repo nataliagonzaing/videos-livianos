@@ -60,6 +60,19 @@ tocar "hasta 19 megas"
 esperar 'content-desc="Compartir"' 180 || exit 1
 foto 9-recortado
 
+# Un video que ya está en el celular: se abre directo para recortar o achicar
+ID=$(adb shell content query --uri content://media/external/video/media --projection _id | grep -oE '_id=[0-9]+' | tail -1 | cut -d= -f2)
+adb shell "am start -a android.intent.action.SEND -t video/mp4 -n $APP/.MainActivity --eu android.intent.extra.STREAM content://media/external/video/media/$ID"
+esperar "Empezar después" 60 || exit 1
+foto 10-del-celular
+tocar "hasta 60 megas"
+esperar 'content-desc="Compartir"' 180 || exit 1
+
+# Historias: en vez de un error, explica qué hacer
+adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.instagram.com/stories/prueba/123/'"
+esperar "Elegir video" 30 || exit 1
+foto 11-historia
+
 # YouTube suele bloquear a los servidores: se anota el resultado, pero no hace fallar la prueba
 adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=jNQXAC9IVRw'"
 esperar "hasta 19 megas" 120 && echo "YouTube: previsualización OK"
@@ -67,7 +80,7 @@ foto 7-youtube
 adb logcat -d -s Videos:W | tail -20
 
 # Deja una miniatura de todas las capturas en el registro, para verlas sin bajar nada
-i=0; for c in capturas/[1-9]*.png; do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
+i=0; for c in $(ls capturas/[1-9]*.png | sort -V); do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
 ffmpeg -v error -y -i servidor/c%d.png -vf "scale=300:-2,tile=${i}x1" -frames:v 1 -q:v 5 servidor/hoja.jpg
 echo "HOJA-INICIO"; base64 -w 1000 servidor/hoja.jpg; echo "HOJA-FIN"
 exit 0
