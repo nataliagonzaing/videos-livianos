@@ -10,7 +10,7 @@ App para Android que descarga un video desde su enlace y lo deja listo para mand
 2. Elegí Discord o WhatsApp.
 3. Cuando la V se llena, tocá **Compartir**.
 
-También abre videos que ya estén en el celular: tocá el ícono del teléfono, o compartilos desde la galería. Sirve para lo que no se puede bajar con el enlace, como Reddit o las historias de Instagram.
+También abre videos que ya estén en el celular: tocá el ícono de la claqueta, o compartilos desde la galería. Sirve para lo que no se puede bajar con el enlace, como Reddit o las historias de Instagram.
 
 Con la tijera podés quedarte con un pedazo, antes de bajar el video o después.
 

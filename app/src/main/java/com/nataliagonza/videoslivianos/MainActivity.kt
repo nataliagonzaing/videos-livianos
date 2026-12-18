@@ -153,7 +153,7 @@ class MainActivity : Activity() {
         val host = Uri.parse(url).host.orEmpty().lowercase()
         if (host.endsWith("instagram.com") && "/stories/" in url) {
             Tablero.poner(Estado.Afuera(url, "Instagram", "Instagram no deja bajar historias",
-                "Si es tuya, guardala ahí y elegila acá"))
+                "Si es tuya, guardala en Instagram. Después volvé y elegí el video"))
             return
         }
         enSegundoPlano(url) { motor ->
@@ -164,7 +164,7 @@ class MainActivity : Activity() {
                 val bloqueado = e.message == Motor.PIDE_SESION
                 if (bloqueado && (host.endsWith("reddit.com") || host.endsWith("redd.it")))
                     Estado.Afuera(url, "Reddit", "Reddit no deja bajarlo desde acá",
-                        "Ahí tocá Compartir y Descargar. Después elegilo acá")
+                        "En Reddit tocá Compartir y Descargar. Después volvé y elegí el video")
                 else throw e
             }
         }
@@ -297,7 +297,7 @@ class MainActivity : Activity() {
         col.addView(VistaV(this).apply { contentDescription = getString(R.string.app_name) }, caja(MATCH_PARENT, 140, 12))
         col.addView(LinearLayout(this).apply {
             addView(campo(""), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            addView(boton(R.drawable.ic_celular, "Elegir un video del celular") { elegirDelCelular() }
+            addView(boton(R.drawable.ic_claqueta, "Elegir un video del celular") { elegirDelCelular() }
                 .apply { background = panel() },
                 LinearLayout.LayoutParams(dp(60), MATCH_PARENT).apply { leftMargin = dp(10) })
         }, caja(MATCH_PARENT, 60, 32))
@@ -601,7 +601,7 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { inicio() }) },
             caja(MATCH_PARENT, WRAP_CONTENT, 0))
         addView(resorte())
-        addView(icono(R.drawable.ic_celular, ROSA), LinearLayout.LayoutParams(dp(110), dp(110)))
+        addView(icono(R.drawable.ic_claqueta, ROSA), LinearLayout.LayoutParams(dp(110), dp(110)))
         addView(texto(e.mensaje, 26f, 820, 112).apply { gravity = Gravity.CENTER }, caja(MATCH_PARENT, WRAP_CONTENT, 24))
         addView(texto(e.consejo, 17f, 450, color = SUAVE).apply { gravity = Gravity.CENTER },
             caja(MATCH_PARENT, WRAP_CONTENT, 12))
@@ -619,7 +619,7 @@ class MainActivity : Activity() {
             isClickable = true
             contentDescription = "Elegir video"
             setOnClickListener { elegirDelCelular() }
-            addView(icono(R.drawable.ic_celular, CLARO), LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(icono(R.drawable.ic_claqueta, CLARO), LinearLayout.LayoutParams(dp(28), dp(28)))
             addView(texto("Elegir video", 19f, 750, 108), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
                 .apply { leftMargin = dp(12) })
         }, caja(MATCH_PARENT, 72, 14, 24))
