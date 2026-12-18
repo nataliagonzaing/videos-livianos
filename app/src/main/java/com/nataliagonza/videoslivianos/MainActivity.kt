@@ -146,7 +146,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reproducir(v: Guardado) {
+    /** Solo si el reproductor propio no puede con el video. */
+    private fun abrirAfuera(v: Guardado) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(v.uri, "video/mp4")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -300,16 +301,13 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_volver, "Volver") { inicio() })
         })
-        addView(FrameLayout(context).apply {
-            contentDescription = "Reproducir ${v.titulo}"
-            setOnClickListener { reproducir(v) }
-            addView(foto(historial.imagen(v)), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_reproducir)
-                setPadding(dp(18), dp(18), dp(18), dp(18))
-                background = Trapecio(dp(9).toFloat())
-            }, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
-        }, alBorde(16))
+        // Usa todo el alto libre, así los videos verticales se ven completos
+        addView(Reproductor(context, v.uri, historial.imagen(v)) { abrirAfuera(v) },
+            LinearLayout.LayoutParams(resources.displayMetrics.widthPixels, 0, 1f).apply {
+                topMargin = dp(8)
+                leftMargin = -dp(24)
+                rightMargin = -dp(24)
+            })
         val bajo = v.peso < v.pesoOriginal * 0.97
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -319,14 +317,13 @@ class MainActivity : Activity() {
             }
             addView(texto(megas(v.peso), 56f, 850, 114))
             addView(texto(" MB", 26f, 850, 114))
-        }, caja(MATCH_PARENT, WRAP_CONTENT, 36))
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 16))
         if (bajo) addView(LinearLayout(context).apply {
             setBackgroundColor(LINEA)
             val parte = v.peso.toFloat() / v.pesoOriginal
             addView(View(context).apply { setBackgroundColor(ROSA) }, LinearLayout.LayoutParams(0, MATCH_PARENT, parte))
             addView(View(context), LinearLayout.LayoutParams(0, MATCH_PARENT, 1 - parte))
         }, caja(MATCH_PARENT, 12, 16))
-        addView(resorte())
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_borrar, "Borrar") { borrar(v) }.apply { background = panel() },
                 LinearLayout.LayoutParams(dp(84), dp(84)).apply { rightMargin = dp(14) })
