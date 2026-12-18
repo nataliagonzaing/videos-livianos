@@ -18,6 +18,7 @@ class Motor(private val app: Context) {
 
     private val carpeta = File(app.cacheDir, "trabajo")
     private val datos = File(app.cacheDir, "previa.json")
+    private val espera = File(app.cacheDir, "recorte")
 
     @Volatile private var cancelado = false
     @Volatile private var ffmpeg: Process? = null
@@ -51,6 +52,7 @@ class Motor(private val app: Context) {
     // ---------- 1. Previsualizar ----------
 
     fun previsualizar(url: String): Previa {
+        espera.deleteRecursively()
         preparar()
         revisar()
         val texto = explicando {
@@ -147,7 +149,16 @@ class Motor(private val app: Context) {
             ?.maxByOrNull { it.length() } ?: throw Falla("No encontré un video")
     }
 
-    /** Trae un video ya guardado, para recortarlo. */
+    /** Aparta lo recién bajado para poder verlo mientras se elige el recorte. */
+    fun apartar(bajado: File): File {
+        espera.deleteRecursively()
+        espera.mkdirs()
+        val destino = File(espera, bajado.name)
+        if (!bajado.renameTo(destino)) bajado.copyTo(destino, true)
+        return destino
+    }
+
+    /** Trae un video que ya está en el celular, para recortarlo o comprimirlo. */
     fun copiar(uri: Uri): File {
         preparar()
         carpeta.deleteRecursively()

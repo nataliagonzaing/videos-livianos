@@ -30,6 +30,16 @@ class DescargaService : Service() {
         actual = motor
         thread {
             try {
+                if (destino == null) {
+                    // Solo bajar: después se elige el pedazo viendo el video
+                    mostrar(previa, Paso.BAJAR, 0f, true)
+                    val bajado = motor.apartar(motor.descargar(previa.url) { mostrar(previa, Paso.BAJAR, it) })
+                    previa.archivo = bajado
+                    motor.limpiar()
+                    actual = null
+                    Tablero.poner(Estado.Cortar(previa, bajado))
+                    return@thread
+                }
                 val recorte = previa.recorte
                 // Si el video ya está en el celular no hay que bajarlo: la V arranca desde cero al comprimir
                 val mitad = if (origen == null) 0.5f else 0f
@@ -52,8 +62,10 @@ class DescargaService : Service() {
             } catch (e: Exception) {
                 Tablero.poner(Estado.Error("Algo falló", e.stackTraceToString(), previa.url.ifEmpty { null }))
             } finally {
-                motor.limpiar()
-                if (actual === motor) actual = null
+                if (actual === motor) {
+                    motor.limpiar()
+                    actual = null
+                }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -86,11 +98,11 @@ class DescargaService : Service() {
     }
 
     companion object {
-        private var pendiente: Triple<Previa, Destino, Uri?>? = null
+        private var pendiente: Triple<Previa, Destino?, Uri?>? = null
         @Volatile private var actual: Motor? = null
 
-        /** Con [origen] recorta un video ya guardado; sin él, lo baja. */
-        fun empezar(contexto: Context, previa: Previa, destino: Destino, origen: Uri? = null) {
+        /** Con [origen] usa un video que ya está en el celular; sin él, lo baja. Sin [destino], solo lo baja. */
+        fun empezar(contexto: Context, previa: Previa, destino: Destino?, origen: Uri? = null) {
             if (actual != null) return
             pendiente = Triple(previa, destino, origen)
             contexto.startForegroundService(Intent(contexto, DescargaService::class.java))

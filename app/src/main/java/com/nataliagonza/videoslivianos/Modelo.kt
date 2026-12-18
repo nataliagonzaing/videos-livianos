@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.io.File
 
 /** A dónde va el video: define el peso máximo y las apps que lo reciben. */
 enum class Destino(val nombre: String, val megas: Int, val icono: Int, val paquetes: List<String>) {
@@ -16,8 +17,11 @@ enum class Destino(val nombre: String, val megas: Int, val icono: Int, val paque
 
 /** Lo que sabemos del video antes de bajarlo. */
 class Previa(val url: String, val titulo: String, val segundos: Int, val imagen: Bitmap?) {
-    /** Pedazo elegido antes de bajar; null es el video entero. */
+    /** Pedazo elegido; null es el video entero. */
     var recorte: Recorte? = null
+
+    /** El video ya bajado pero sin guardar, mientras se elige qué pedazo usar. */
+    var archivo: File? = null
 }
 
 /** Pedazo de un video, en milisegundos. */
@@ -47,7 +51,8 @@ sealed class Estado {
     class Elegir(val previa: Previa) : Estado()
     class Trabajando(val previa: Previa, val paso: Paso, val avance: Float) : Estado()
     class Listo(val video: Guardado) : Estado()
-    class Recortar(val video: Guardado) : Estado()
+    class Recortar(val video: Guardado, var recorte: Recorte? = null) : Estado()
+    class Cortar(val previa: Previa, val archivo: File) : Estado()
     class Error(val mensaje: String, val detalle: String, val url: String?) : Estado()
 }
 

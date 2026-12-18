@@ -46,6 +46,20 @@ foto 5-listo
 tocar 'content-desc="Volver"'; sleep 3; foto 6-historial
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:relative_path
 
+# Recorte antes de guardar: tiene que mostrar el video, dejar elegir y terminar bien
+ffmpeg -v error -y -f lavfi -i "testsrc2=s=640x360:r=30:d=12" -f lavfi -i "sine=d=12" \
+  -c:v libx264 -preset ultrafast -c:a aac servidor/corto.mp4
+adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'http://10.0.2.2:8000/corto.mp4'"
+esperar 'content-desc="Recortar"' 120 || exit 1
+tocar 'content-desc="Recortar"'
+esperar "Empezar después" 120 || exit 1
+for _ in 1 2 3 4; do tocar "Empezar después"; done
+esperar 'text="0:02,0"' 15 || exit 1
+foto 8-recorte
+tocar "hasta 19 megas"
+esperar 'content-desc="Compartir"' 180 || exit 1
+foto 9-recortado
+
 # YouTube suele bloquear a los servidores: se anota el resultado, pero no hace fallar la prueba
 adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=jNQXAC9IVRw'"
 esperar "hasta 19 megas" 120 && echo "YouTube: previsualización OK"
@@ -53,7 +67,7 @@ foto 7-youtube
 adb logcat -d -s Videos:W | tail -20
 
 # Deja una miniatura de todas las capturas en el registro, para verlas sin bajar nada
-i=0; for c in capturas/[1-7]*.png; do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
+i=0; for c in capturas/[1-9]*.png; do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
 ffmpeg -v error -y -i servidor/c%d.png -vf "scale=300:-2,tile=${i}x1" -frames:v 1 -q:v 5 servidor/hoja.jpg
 echo "HOJA-INICIO"; base64 -w 1000 servidor/hoja.jpg; echo "HOJA-FIN"
 exit 0

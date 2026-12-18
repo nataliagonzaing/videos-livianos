@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -72,6 +73,7 @@ class MainActivity : Activity() {
             Tablero.estado is Estado.Inicio && soloFavoritos -> filtrar(false)
             Tablero.estado is Estado.Recortar ->
                 Tablero.poner(Estado.Listo((Tablero.estado as Estado.Recortar).video))
+            Tablero.estado is Estado.Cortar -> volverAElegir((Tablero.estado as Estado.Cortar).previa)
             Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando -> moveTaskToBack(true)
             else -> inicio()
         }
@@ -126,15 +128,36 @@ class MainActivity : Activity() {
         buscar(texto)
     }
 
-    private fun descargar(previa: Previa, destino: Destino) {
+    private fun pedirAvisos() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        // Elegir de punta a punta es lo mismo que no recortar: así no se recomprime sin necesidad
-        if (previa.recorte == Recorte(0, previa.segundos * 1000)) previa.recorte = null
+    }
+
+    /** Baja y comprime. Si ya se había bajado para recortar, usa ese archivo. */
+    private fun descargar(previa: Previa, destino: Destino) {
+        pedirAvisos()
+        val bajado = previa.archivo?.takeIf { it.exists() }
+        Tablero.poner(Estado.Trabajando(previa, if (bajado == null) Paso.BAJAR else Paso.COMPRIMIR, 0f))
+        DescargaService.empezar(this, previa, destino, bajado?.let { Uri.fromFile(it) })
+    }
+
+    /** Baja el video sin guardarlo, para elegir el pedazo mirándolo. */
+    private fun bajarParaCortar(previa: Previa) {
+        val bajado = previa.archivo?.takeIf { it.exists() }
+        if (bajado != null) {
+            Tablero.poner(Estado.Cortar(previa, bajado))
+            return
+        }
+        pedirAvisos()
         Tablero.poner(Estado.Trabajando(previa, Paso.BAJAR, 0f))
-        DescargaService.empezar(this, previa, destino)
+        DescargaService.empezar(this, previa, null)
+    }
+
+    private fun volverAElegir(previa: Previa) {
+        previa.recorte = null
+        Tablero.poner(Estado.Elegir(previa))
     }
 
     private fun recortar(v: Guardado, recorte: Recorte) {
@@ -143,10 +166,10 @@ class MainActivity : Activity() {
         DescargaService.empezar(this, previa, v.destino, v.uri)
     }
 
-    private fun duracion(v: Guardado): Int {
+    private fun duracion(uri: Uri): Int {
         val lector = MediaMetadataRetriever()
         return try {
-            lector.setDataSource(this, v.uri)
+            lector.setDataSource(this, uri)
             lector.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
         } catch (_: Exception) {
             0
@@ -208,7 +231,8 @@ class MainActivity : Activity() {
             is Estado.Elegir -> pantallaElegir(e.previa)
             is Estado.Trabajando -> pantallaProgreso(e)
             is Estado.Listo -> pantallaListo(e.video)
-            is Estado.Recortar -> pantallaRecortar(e.video)
+            is Estado.Recortar -> pantallaRecortar(e)
+            is Estado.Cortar -> pantallaCortar(e)
             is Estado.Error -> pantallaError(e)
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
@@ -317,16 +341,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(texto(p.titulo, 21f, 780, 110).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (p.segundos > 1) addView(boton(R.drawable.ic_tijera, "Recortar") {
-                p.recorte = if (p.recorte == null) Recorte(0, p.segundos * 1000) else null
-                dibujar(Tablero.estado)
-            }.apply { if (p.recorte != null) { setBackgroundColor(ROSA); setColorFilter(FONDO) } },
+            if (p.segundos > 1) addView(boton(R.drawable.ic_tijera, "Recortar") { bajarParaCortar(p) },
                 LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(12) })
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16))
-        p.recorte?.let { r ->
-            addView(panelRecorte(p.segundos * 1000, r) { nuevo, _ -> p.recorte = nuevo },
-                caja(MATCH_PARENT, WRAP_CONTENT, 12))
-        }
         addView(resorte())
         addView(LinearLayout(context).apply {
             Destino.values().forEachIndexed { i, d ->
@@ -380,30 +397,60 @@ class MainActivity : Activity() {
             }, caja(MATCH_PARENT, WRAP_CONTENT, 4))
         }
 
-    private fun pantallaRecortar(v: Guardado): View {
-        val total = duracion(v)
-        var elegido = Recorte(0, total)
-        return columna().apply {
-            addView(LinearLayout(context).apply {
-                addView(boton(R.drawable.ic_volver, "Volver") { Tablero.poner(Estado.Listo(v)) })
-            })
-            val reproductor = Reproductor(context, v.uri, historial.imagen(v)) { abrirAfuera(v) }
-            reproductor.recortar(elegido, null)
-            addView(reproductor, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels, 0, 1f).apply {
-                topMargin = dp(8)
-                leftMargin = -dp(24)
-                rightMargin = -dp(24)
-            })
-            addView(panelRecorte(total, elegido) { nuevo, momento ->
-                elegido = nuevo
-                reproductor.recortar(nuevo, momento)
-            }, caja(MATCH_PARENT, WRAP_CONTENT, 12))
-            addView(botonGrande(R.drawable.ic_tijera, "Recortar") {
-                if (elegido == Recorte(0, total)) Toast.makeText(context, "Mové las puntas", Toast.LENGTH_SHORT).show()
+    /** Recortar un video de la galería: guarda el pedazo como uno nuevo. */
+    private fun pantallaRecortar(e: Estado.Recortar): View {
+        val v = e.video
+        val total = duracion(v.uri)
+        return editor(v.uri, historial.imagen(v), total, e.recorte, { Tablero.poner(Estado.Listo(v)) },
+            { e.recorte = it }, botonGrande(R.drawable.ic_tijera, "Recortar") {
+                val elegido = e.recorte
+                if (elegido == null || elegido == Recorte(0, total))
+                    Toast.makeText(this, "Mové las puntas", Toast.LENGTH_SHORT).show()
                 else recortar(v, elegido)
-            },
-                caja(MATCH_PARENT, 84, 16, 24))
+            })
+    }
+
+    /** Recortar un video recién bajado, antes de comprimirlo y guardarlo. */
+    private fun pantallaCortar(e: Estado.Cortar): View {
+        val uri = Uri.fromFile(e.archivo)
+        val total = duracion(uri)
+        return editor(uri, e.previa.imagen, total, e.previa.recorte, { volverAElegir(e.previa) },
+            // De punta a punta es el video entero: así no se recomprime sin necesidad
+            { e.previa.recorte = it.takeIf { r -> r != Recorte(0, total) } },
+            LinearLayout(this).apply {
+                Destino.values().forEachIndexed { i, d ->
+                    addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER
+                        background = panel()
+                        isClickable = true
+                        contentDescription = "${d.nombre}, hasta ${d.megas} megas"
+                        setOnClickListener { descargar(e.previa, d) }
+                        addView(iconoDestino(d), LinearLayout.LayoutParams(dp(44), dp(44)))
+                        addView(texto("${d.megas} MB", 17f, 750, 108), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                            .apply { leftMargin = dp(12) })
+                    }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i == 1) leftMargin = dp(14) })
+                }
+            })
+    }
+
+    private fun editor(uri: Uri, imagen: Bitmap?, total: Int, previo: Recorte?, volver: () -> Unit,
+                       alElegir: (Recorte) -> Unit, pie: View): View = columna().apply {
+        addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { volver() }) })
+        val inicial = previo ?: Recorte(0, total)
+        val reproductor = Reproductor(context, uri, imagen) {
+            Toast.makeText(context, "No puedo mostrar este video", Toast.LENGTH_SHORT).show()
         }
+        reproductor.recortar(inicial, null)
+        addView(reproductor, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels, 0, 1f).apply {
+            topMargin = dp(8)
+            leftMargin = -dp(24)
+            rightMargin = -dp(24)
+        })
+        if (total > 1000) addView(panelRecorte(total, inicial) { nuevo, momento ->
+            alElegir(nuevo)
+            reproductor.recortar(nuevo, momento)
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 12))
+        addView(pie, caja(MATCH_PARENT, 84, 16, 24))
     }
 
     private fun pantallaProgreso(e: Estado.Trabajando): View {
@@ -450,7 +497,7 @@ class MainActivity : Activity() {
             addView(boton(R.drawable.ic_volver, "Volver") { inicio() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             addView(boton(R.drawable.ic_tijera, "Recortar") {
-                if (duracion(v) > 1500) Tablero.poner(Estado.Recortar(v))
+                if (duracion(v.uri) > 1500) Tablero.poner(Estado.Recortar(v))
                 else Toast.makeText(context, "Es muy corto", Toast.LENGTH_SHORT).show()
             })
             addView(estrella(v))
