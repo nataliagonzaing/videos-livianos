@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -69,6 +70,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             Tablero.estado is Estado.Inicio && soloFavoritos -> filtrar(false)
+            Tablero.estado is Estado.Recortar ->
+                Tablero.poner(Estado.Listo((Tablero.estado as Estado.Recortar).video))
             Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando -> moveTaskToBack(true)
             else -> inicio()
         }
@@ -128,8 +131,28 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+        // Elegir de punta a punta es lo mismo que no recortar: así no se recomprime sin necesidad
+        if (previa.recorte == Recorte(0, previa.segundos * 1000)) previa.recorte = null
         Tablero.poner(Estado.Trabajando(previa, Paso.BAJAR, 0f))
         DescargaService.empezar(this, previa, destino)
+    }
+
+    private fun recortar(v: Guardado, recorte: Recorte) {
+        val previa = Previa("", v.titulo, 0, historial.imagen(v)).apply { this.recorte = recorte }
+        Tablero.poner(Estado.Trabajando(previa, Paso.COMPRIMIR, 0f))
+        DescargaService.empezar(this, previa, v.destino, v.uri)
+    }
+
+    private fun duracion(v: Guardado): Int {
+        val lector = MediaMetadataRetriever()
+        return try {
+            lector.setDataSource(this, v.uri)
+            lector.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+        } catch (_: Exception) {
+            0
+        } finally {
+            lector.release()
+        }
     }
 
     private fun instalada(d: Destino) = d.paquetes.firstOrNull {
@@ -185,6 +208,7 @@ class MainActivity : Activity() {
             is Estado.Elegir -> pantallaElegir(e.previa)
             is Estado.Trabajando -> pantallaProgreso(e)
             is Estado.Listo -> pantallaListo(e.video)
+            is Estado.Recortar -> pantallaRecortar(e.video)
             is Estado.Error -> pantallaError(e)
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
@@ -275,7 +299,12 @@ class MainActivity : Activity() {
         addView(View(context), caja(MATCH_PARENT, 72, 0))
     }
 
-    private fun pantallaElegir(p: Previa): View = columna().apply {
+    private fun pantallaElegir(p: Previa): View = ScrollView(this).apply {
+        isFillViewport = true
+        addView(columnaElegir(p))
+    }
+
+    private fun columnaElegir(p: Previa): View = columna().apply {
         addView(campo(p.url), caja(MATCH_PARENT, 60, 12))
         addView(FrameLayout(context).apply {
             addView(foto(p.imagen), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -284,8 +313,20 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(4), dp(10), dp(4))
             }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         }, alBorde(28))
-        addView(texto(p.titulo, 21f, 780, 110).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
-            caja(MATCH_PARENT, WRAP_CONTENT, 16))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(texto(p.titulo, 21f, 780, 110).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (p.segundos > 1) addView(boton(R.drawable.ic_tijera, "Recortar") {
+                p.recorte = if (p.recorte == null) Recorte(0, p.segundos * 1000) else null
+                dibujar(Tablero.estado)
+            }.apply { if (p.recorte != null) { setBackgroundColor(ROSA); setColorFilter(FONDO) } },
+                LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(12) })
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 16))
+        p.recorte?.let { r ->
+            addView(panelRecorte(p.segundos * 1000, r) { nuevo, _ -> p.recorte = nuevo },
+                caja(MATCH_PARENT, WRAP_CONTENT, 12))
+        }
         addView(resorte())
         addView(LinearLayout(context).apply {
             Destino.values().forEachIndexed { i, d ->
@@ -301,6 +342,68 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, dp(176), 1f).apply { if (i == 1) leftMargin = dp(14) })
             }
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 24))
+    }
+
+    /** Barra de recorte con los dos tiempos y botones para ajustar de a poquito. */
+    private fun panelRecorte(duracion: Int, inicial: Recorte, alCambiar: (Recorte, Int) -> Unit): View =
+        columna(0).apply {
+            val paso = if (duracion < 60_000) 500 else 1000
+            fun tiempo(ms: Int) = reloj(ms / 1000) + if (duracion < 60_000) ",${ms % 1000 / 100}" else ""
+            fun numero() = texto("", 17f, 750, 108).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                fontFeatureSettings = "tnum"
+            }
+            val desde = numero()
+            val hasta = numero()
+            fun escribir(r: Recorte) {
+                desde.text = tiempo(r.inicio)
+                hasta.text = tiempo(r.fin)
+            }
+            escribir(inicial)
+            val barra = BarraRecorte(context, duracion, inicial) { r, ms ->
+                escribir(r)
+                alCambiar(r, ms)
+            }
+            addView(barra, caja(MATCH_PARENT, 56, 0))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                val chico = { LinearLayout.LayoutParams(dp(44), dp(48)) }
+                val ancho = { LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
+                addView(boton(R.drawable.ic_menos, "Empezar antes") { barra.moverInicio(barra.recorte.inicio - paso) }, chico())
+                addView(desde, ancho())
+                addView(boton(R.drawable.ic_mas, "Empezar después") { barra.moverInicio(barra.recorte.inicio + paso) }, chico())
+                addView(View(context).apply { setBackgroundColor(LINEA) }, LinearLayout.LayoutParams(dp(2), dp(24)))
+                addView(boton(R.drawable.ic_menos, "Terminar antes") { barra.moverFin(barra.recorte.fin - paso) }, chico())
+                addView(hasta, ancho())
+                addView(boton(R.drawable.ic_mas, "Terminar después") { barra.moverFin(barra.recorte.fin + paso) }, chico())
+            }, caja(MATCH_PARENT, WRAP_CONTENT, 4))
+        }
+
+    private fun pantallaRecortar(v: Guardado): View {
+        val total = duracion(v)
+        var elegido = Recorte(0, total)
+        return columna().apply {
+            addView(LinearLayout(context).apply {
+                addView(boton(R.drawable.ic_volver, "Volver") { Tablero.poner(Estado.Listo(v)) })
+            })
+            val reproductor = Reproductor(context, v.uri, historial.imagen(v)) { abrirAfuera(v) }
+            reproductor.recortar(elegido, null)
+            addView(reproductor, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels, 0, 1f).apply {
+                topMargin = dp(8)
+                leftMargin = -dp(24)
+                rightMargin = -dp(24)
+            })
+            addView(panelRecorte(total, elegido) { nuevo, momento ->
+                elegido = nuevo
+                reproductor.recortar(nuevo, momento)
+            }, caja(MATCH_PARENT, WRAP_CONTENT, 12))
+            addView(botonGrande(R.drawable.ic_tijera, "Recortar") {
+                if (elegido == Recorte(0, total)) Toast.makeText(context, "Mové las puntas", Toast.LENGTH_SHORT).show()
+                else recortar(v, elegido)
+            },
+                caja(MATCH_PARENT, 84, 16, 24))
+        }
     }
 
     private fun pantallaProgreso(e: Estado.Trabajando): View {
@@ -346,6 +449,10 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_volver, "Volver") { inicio() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(boton(R.drawable.ic_tijera, "Recortar") {
+                if (duracion(v) > 1500) Tablero.poner(Estado.Recortar(v))
+                else Toast.makeText(context, "Es muy corto", Toast.LENGTH_SHORT).show()
+            })
             addView(estrella(v))
         })
         // Usa todo el alto libre, así los videos verticales se ven completos
@@ -374,16 +481,8 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_borrar, "Borrar") { borrar(v) }.apply { background = panel() },
                 LinearLayout.LayoutParams(dp(84), dp(84)).apply { rightMargin = dp(14) })
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER
-                background = Trapecio(dp(20).toFloat())
-                isClickable = true
-                contentDescription = "Compartir"
-                setOnClickListener { compartir(v) }
-                addView(icono(R.drawable.ic_compartir, FONDO), LinearLayout.LayoutParams(dp(34), dp(34)))
-                addView(texto("Compartir", 22f, 820, 112, FONDO), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-                    .apply { leftMargin = dp(14) })
-            }, LinearLayout.LayoutParams(0, dp(84), 1f))
+            addView(botonGrande(R.drawable.ic_compartir, "Compartir") { compartir(v) },
+                LinearLayout.LayoutParams(0, dp(84), 1f))
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 24))
     }
 
@@ -409,6 +508,17 @@ class MainActivity : Activity() {
     }
 
     // ---------- Piezas ----------
+
+    private fun botonGrande(recurso: Int, nombre: String, accion: () -> Unit): View = LinearLayout(this).apply {
+        gravity = Gravity.CENTER
+        background = Trapecio(dp(20).toFloat())
+        isClickable = true
+        contentDescription = nombre
+        setOnClickListener { accion() }
+        addView(icono(recurso, FONDO), LinearLayout.LayoutParams(dp(34), dp(34)))
+        addView(texto(nombre, 22f, 820, 112, FONDO), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            .apply { leftMargin = dp(14) })
+    }
 
     private fun campo(valor: String): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL

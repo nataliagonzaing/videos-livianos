@@ -3,6 +3,7 @@ package com.nataliagonza.videoslivianos
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -146,35 +147,58 @@ class Motor(private val app: Context) {
             ?.maxByOrNull { it.length() } ?: throw Falla("No encontré un video")
     }
 
+    /** Trae un video ya guardado, para recortarlo. */
+    fun copiar(uri: Uri): File {
+        preparar()
+        carpeta.deleteRecursively()
+        carpeta.mkdirs()
+        val copia = File(carpeta, "video.mp4")
+        try {
+            app.contentResolver.openInputStream(uri)!!.use { entrada -> copia.outputStream().use { entrada.copyTo(it) } }
+        } catch (e: Exception) {
+            throw Falla("No encontré el video", e.toString())
+        }
+        return copia
+    }
+
     // ---------- 3. Comprimir ----------
 
     /** Devuelve un MP4 que pesa menos que el límite. Si ya entraba, no toca la calidad. */
-    fun alivianar(origen: File, limite: Long, avance: (Float) -> Unit): File {
-        val duracion = dato(origen, "-show_entries", "format=duration").toDoubleOrNull() ?: 0.0
+    fun alivianar(origen: File, limite: Long, recorte: Recorte?, avance: (Float) -> Unit): File {
+        val entera = dato(origen, "-show_entries", "format=duration").toDoubleOrNull() ?: 0.0
         val video = dato(origen, "-select_streams", "v:0", "-show_entries", "stream=codec_name")
         val audio = dato(origen, "-select_streams", "a:0", "-show_entries", "stream=codec_name")
         if (video.isBlank()) throw Falla("Ese enlace no tiene video")
-        if (duracion <= 0) throw Falla("No pude leer el video")
+        if (entera <= 0) throw Falla("No pude leer el video")
+        val duracion = recorte?.segundos?.coerceAtMost(entera) ?: entera
 
         val salida = File(carpeta, "listo.mp4")
-        if (origen.length() <= limite && video == "h264" && (audio.isBlank() || audio == "aac")) {
+        if (recorte == null && origen.length() <= limite && video == "h264" && (audio.isBlank() || audio == "aac")) {
             correr(listOf("-i", origen.path, "-map", "0:v:0", "-map", "0:a:0?",
                 "-c", "copy", "-movflags", "+faststart", salida.path), duracion, avance)
             if (salida.length() <= limite) return salida
         }
 
-        val plan = Plan.calcular(limite, duracion)
+        var plan = Plan.calcular(limite, duracion)
             ?: throw Falla("Es muy largo para ${limite / 1_000_000} MB")
-        comprimir(origen, salida, plan, duracion, avance)
+        if (recorte != null) {
+            // Un pedazo no mejora por usar más bits que el original: solo pesaría más
+            val original = (origen.length() * 8 / entera / 1000).toInt()
+            plan = plan.copy(video = minOf(plan.video, maxOf(300, original * 3 / 2)))
+        }
+        comprimir(origen, salida, plan, recorte, duracion, avance)
         if (salida.length() > limite) {
-            comprimir(origen, salida, plan.copy(video = plan.video * 85 / 100), duracion) {}
+            comprimir(origen, salida, plan.copy(video = plan.video * 85 / 100), recorte, duracion) {}
         }
         if (salida.length() > limite) throw Falla("No entra en ${limite / 1_000_000} MB")
         return salida
     }
 
-    private fun comprimir(origen: File, salida: File, plan: Plan, duracion: Double, avance: (Float) -> Unit) {
-        val comun = listOf("-i", origen.path, "-map", "0:v:0", "-vf", plan.filtro(),
+    private fun comprimir(origen: File, salida: File, plan: Plan, recorte: Recorte?, duracion: Double,
+                          avance: (Float) -> Unit) {
+        val desde = if (recorte == null) emptyList()
+            else listOf("-ss", "${recorte.inicio}ms", "-t", "${recorte.fin - recorte.inicio}ms")
+        val comun = desde + listOf("-i", origen.path, "-map", "0:v:0", "-vf", plan.filtro(),
             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-b:v", "${plan.video}k", "-passlogfile", File(carpeta, "pasada").path)
         // Primera pasada: mira el video. Segunda: reparte los bits donde más hacen falta.

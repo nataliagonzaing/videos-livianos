@@ -42,11 +42,20 @@ class Reproductor(
     }
 
     private var cargado = false
+    private var preparado: MediaPlayer? = null
+    private var rango: Recorte? = null
+    private var buscando = false
+    private var proximo: Int? = null
     private var arrastrando = false
     private val reloj = object : Runnable {
         override fun run() {
-            if (!arrastrando && video.isPlaying) barra.progress = video.currentPosition
-            postDelayed(this, 200)
+            if (video.isPlaying) {
+                val ahora = video.currentPosition
+                if (!arrastrando) barra.progress = ahora
+                // Al recortar repite solo el pedazo elegido
+                rango?.let { if (!buscando && (ahora >= it.fin || ahora < it.inicio - 400)) ir(it.inicio) }
+            }
+            postDelayed(this, 100)
         }
     }
 
@@ -61,7 +70,14 @@ class Reproductor(
         video.setOnPreparedListener { reproductor ->
             reproductor.isLooping = true
             barra.max = video.duration.coerceAtLeast(1)
-            barra.visibility = VISIBLE
+            if (rango == null) barra.visibility = VISIBLE
+            preparado = reproductor
+            reproductor.setOnSeekCompleteListener {
+                portada.visibility = GONE
+                buscando = false
+                proximo?.let { proximo = null; ir(it) }
+            }
+            proximo?.let { proximo = null; ir(it) }
         }
         // La portada se saca recién cuando ya hay imagen, para que no parpadee en negro
         video.setOnInfoListener { _, aviso, _ ->
@@ -74,6 +90,8 @@ class Reproductor(
             boton.visibility = VISIBLE
             barra.visibility = INVISIBLE
             cargado = false
+            preparado = null
+            buscando = false
             alFallar()
             true
         }
@@ -86,18 +104,51 @@ class Reproductor(
         })
     }
 
-    private fun alternar() {
-        if (video.isPlaying) {
-            video.pause()
-            boton.visibility = VISIBLE
-            contentDescription = "Reproducir"
+    /** Muestra un momento exacto. Si llegan muchos pedidos juntos, atiende solo el último. */
+    private fun ir(ms: Int) {
+        val reproductor = preparado
+        if (reproductor == null || buscando) {
+            proximo = ms
             return
         }
-        if (!cargado) {
-            cargado = true
-            video.visibility = VISIBLE
-            video.setVideoURI(uri)
+        try {
+            buscando = true
+            reproductor.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST)
+        } catch (_: IllegalStateException) {
+            buscando = false
         }
+    }
+
+    private fun cargar() {
+        if (cargado) return
+        cargado = true
+        video.visibility = VISIBLE
+        video.setVideoURI(uri)
+    }
+
+    /** Para recortar: limita lo que se reproduce y, si hay [momento], lo muestra en pausa. */
+    fun recortar(nuevo: Recorte, momento: Int?) {
+        rango = nuevo
+        barra.visibility = INVISIBLE
+        if (momento == null) return
+        if (video.isPlaying) pausar()
+        cargar()
+        ir(momento)
+    }
+
+    private fun pausar() {
+        video.pause()
+        boton.visibility = VISIBLE
+        contentDescription = "Reproducir"
+    }
+
+    private fun alternar() {
+        if (video.isPlaying) {
+            pausar()
+            return
+        }
+        cargar()
+        rango?.let { ir(it.inicio) }
         video.start()
         boton.visibility = GONE
         contentDescription = "Pausar"
@@ -110,6 +161,7 @@ class Reproductor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(reloj)
+        preparado = null
         video.stopPlayback()
         super.onDetachedFromWindow()
     }

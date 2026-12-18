@@ -39,7 +39,7 @@ class Historial(private val app: Context) {
             throw Falla("No pude guardarlo", e.toString())
         }
         val v = Guardado(System.currentTimeMillis(), previa.titulo, uri, destino, pesoOriginal, archivo.length())
-        (previa.imagen ?: cuadro(archivo))?.let { original ->
+        (if (previa.recorte != null) cuadro(archivo) ?: previa.imagen else previa.imagen ?: cuadro(archivo))?.let { original ->
             val ancho = minOf(720, original.width)
             val chica = Bitmap.createScaledBitmap(original, ancho,
                 (original.height * ancho / original.width).coerceAtLeast(1), true)
@@ -58,7 +58,7 @@ class Historial(private val app: Context) {
         val lector = MediaMetadataRetriever()
         return try {
             lector.setDataSource(archivo.path)
-            lector.getFrameAtTime(1_000_000)
+            lector.getFrameAtTime(500_000)
         } catch (_: Exception) {
             null
         } finally {

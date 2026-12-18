@@ -15,7 +15,15 @@ enum class Destino(val nombre: String, val megas: Int, val icono: Int, val paque
 }
 
 /** Lo que sabemos del video antes de bajarlo. */
-class Previa(val url: String, val titulo: String, val segundos: Int, val imagen: Bitmap?)
+class Previa(val url: String, val titulo: String, val segundos: Int, val imagen: Bitmap?) {
+    /** Pedazo elegido antes de bajar; null es el video entero. */
+    var recorte: Recorte? = null
+}
+
+/** Pedazo de un video, en milisegundos. */
+data class Recorte(val inicio: Int, val fin: Int) {
+    val segundos get() = (fin - inicio) / 1000.0
+}
 
 /** Un video ya guardado en la galería. */
 class Guardado(
@@ -39,6 +47,7 @@ sealed class Estado {
     class Elegir(val previa: Previa) : Estado()
     class Trabajando(val previa: Previa, val paso: Paso, val avance: Float) : Estado()
     class Listo(val video: Guardado) : Estado()
+    class Recortar(val video: Guardado) : Estado()
     class Error(val mensaje: String, val detalle: String, val url: String?) : Estado()
 }
 

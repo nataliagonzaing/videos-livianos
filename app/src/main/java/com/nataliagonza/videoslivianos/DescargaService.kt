@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.IBinder
 import kotlin.concurrent.thread
 
@@ -20,7 +21,7 @@ class DescargaService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, aviso(0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        val (previa, destino) = pendiente ?: run {
+        val (previa, destino, origen) = pendiente ?: run {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -29,22 +30,27 @@ class DescargaService : Service() {
         actual = motor
         thread {
             try {
-                mostrar(previa, Paso.BAJAR, 0f, true)
-                val original = motor.descargar(previa.url) { mostrar(previa, Paso.BAJAR, it * 0.5f) }
+                val recorte = previa.recorte
+                // Si el video ya está en el celular no hay que bajarlo: la V arranca desde cero al comprimir
+                val mitad = if (origen == null) 0.5f else 0f
+                mostrar(previa, if (origen == null) Paso.BAJAR else Paso.COMPRIMIR, 0f, true)
+                val original = if (origen != null) motor.copiar(origen)
+                    else motor.descargar(previa.url) { mostrar(previa, Paso.BAJAR, it * mitad) }
                 val peso = original.length()
-                mostrar(previa, Paso.COMPRIMIR, 0.5f, true)
-                val liviano = motor.alivianar(original, destino.limite) {
-                    mostrar(previa, Paso.COMPRIMIR, 0.5f + it * 0.48f)
+                mostrar(previa, Paso.COMPRIMIR, mitad, true)
+                val liviano = motor.alivianar(original, destino.limite, recorte) {
+                    mostrar(previa, Paso.COMPRIMIR, mitad + it * (0.98f - mitad))
                 }
                 mostrar(previa, Paso.GUARDAR, 1f, true)
-                val video = Historial(applicationContext).guardar(liviano, previa, destino, peso)
+                val video = Historial(applicationContext).guardar(liviano, previa, destino,
+                    if (recorte == null) peso else liviano.length())
                 Tablero.poner(Estado.Listo(video))
             } catch (_: InterruptedException) {
                 Tablero.poner(Estado.Inicio)
             } catch (e: Falla) {
-                Tablero.poner(Estado.Error(e.message!!, e.detalle, previa.url))
+                Tablero.poner(Estado.Error(e.message!!, e.detalle, previa.url.ifEmpty { null }))
             } catch (e: Exception) {
-                Tablero.poner(Estado.Error("Algo falló", e.stackTraceToString(), previa.url))
+                Tablero.poner(Estado.Error("Algo falló", e.stackTraceToString(), previa.url.ifEmpty { null }))
             } finally {
                 motor.limpiar()
                 if (actual === motor) actual = null
@@ -80,12 +86,13 @@ class DescargaService : Service() {
     }
 
     companion object {
-        private var pendiente: Pair<Previa, Destino>? = null
+        private var pendiente: Triple<Previa, Destino, Uri?>? = null
         @Volatile private var actual: Motor? = null
 
-        fun empezar(contexto: Context, previa: Previa, destino: Destino) {
+        /** Con [origen] recorta un video ya guardado; sin él, lo baja. */
+        fun empezar(contexto: Context, previa: Previa, destino: Destino, origen: Uri? = null) {
             if (actual != null) return
-            pendiente = previa to destino
+            pendiente = Triple(previa, destino, origen)
             contexto.startForegroundService(Intent(contexto, DescargaService::class.java))
         }
 

@@ -10,6 +10,8 @@ App para Android que descarga un video desde su enlace y lo deja listo para mand
 2. Elegí Discord o WhatsApp.
 3. Cuando la V se llena, tocá **Compartir**.
 
+Con la tijera podés quedarte con un pedazo, antes de bajar el video o después.
+
 | Destino  | Peso máximo |
 |----------|-------------|
 | Discord  | 19 MB       |

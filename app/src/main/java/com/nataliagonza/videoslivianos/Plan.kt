@@ -13,7 +13,12 @@ data class Plan(val video: Int, val audio: Int, val alto: Int) {
         /** bitrate = bits disponibles / segundos. Se usa el 96% para dejar margen. */
         fun calcular(limite: Long, segundos: Double): Plan? {
             val total = (limite * 8 / segundos / 1000 * 0.96).coerceAtMost(100_000.0).toInt()
-            val audio = if (total >= 700) 128 else if (total >= 300) 64 else 48
+            val audio = when {
+                total >= 900 -> 128
+                total >= 450 -> 96
+                total >= 300 -> 64
+                else -> 48
+            }
             val video = (total - audio).coerceAtMost(VIDEO_MAXIMO)
             val alto = when {
                 video >= 1100 -> 720
