@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
-    <!-- Para mostrar el ícono real de cada app y compartir directo -->
+    <!-- Para mostrar el ícono real de cada app -->
     <queries>
         <package android:name="com.discord" />
         <package android:name="com.whatsapp" />

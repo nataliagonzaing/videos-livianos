@@ -139,11 +139,8 @@ class MainActivity : Activity() {
             .putExtra(Intent.EXTRA_STREAM, v.uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         envio.clipData = ClipData.newRawUri("", v.uri)
-        try {
-            startActivity(Intent(envio).setPackage(instalada(v.destino) ?: throw IllegalStateException()))
-        } catch (_: Exception) {
-            startActivity(Intent.createChooser(envio, null))
-        }
+        // Muestra todas las apps: el destino elegido solo define el peso
+        startActivity(Intent.createChooser(envio, null))
     }
 
     /** Solo si el reproductor propio no puede con el video. */
