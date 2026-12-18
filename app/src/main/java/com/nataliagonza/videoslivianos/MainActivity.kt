@@ -209,7 +209,15 @@ class MainActivity : Activity() {
                 addView(iconoDestino(v.destino), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START))
         })
-        addView(texto("${megas(v.peso)} MB", 15f, 700), caja(WRAP_CONTENT, WRAP_CONTENT, 8))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(texto("${megas(v.peso)} MB", 15f, 700).apply { maxLines = 1 },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(boton(R.drawable.ic_compartir, "Compartir ${v.titulo}") { compartir(v) },
+                LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(boton(R.drawable.ic_borrar, "Borrar ${v.titulo}") { borrar(v) },
+                LinearLayout.LayoutParams(dp(48), dp(48)))
+        })
     }
 
     private fun pantallaBuscando(e: Estado.Buscando): View = columna().apply {
@@ -291,20 +299,16 @@ class MainActivity : Activity() {
     private fun pantallaListo(v: Guardado): View = columna().apply {
         addView(LinearLayout(context).apply {
             addView(boton(R.drawable.ic_volver, "Volver") { inicio() })
-            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(boton(R.drawable.ic_borrar, "Borrar") { borrar(v) })
         })
         addView(FrameLayout(context).apply {
             contentDescription = "Reproducir ${v.titulo}"
             setOnClickListener { reproducir(v) }
             addView(foto(historial.imagen(v)), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(TextView(context).apply {
-                text = "\u25B6\uFE0E"
-                textSize = 24f
-                setTextColor(FONDO)
-                gravity = Gravity.CENTER
-                background = Trapecio(dp(8).toFloat())
-            }, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_reproducir)
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+                background = Trapecio(dp(9).toFloat())
+            }, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
         }, alBorde(16))
         val bajo = v.peso < v.pesoOriginal * 0.97
         addView(LinearLayout(context).apply {
@@ -324,15 +328,19 @@ class MainActivity : Activity() {
         }, caja(MATCH_PARENT, 12, 16))
         addView(resorte())
         addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER
-            background = Trapecio(dp(20).toFloat())
-            isClickable = true
-            contentDescription = "Compartir"
-            setOnClickListener { compartir(v) }
-            addView(icono(R.drawable.ic_compartir, FONDO), LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(texto("Compartir", 22f, 820, 112, FONDO), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-                .apply { leftMargin = dp(14) })
-        }, caja(MATCH_PARENT, 84, 16, 24))
+            addView(boton(R.drawable.ic_borrar, "Borrar") { borrar(v) }.apply { background = panel() },
+                LinearLayout.LayoutParams(dp(84), dp(84)).apply { rightMargin = dp(14) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = Trapecio(dp(20).toFloat())
+                isClickable = true
+                contentDescription = "Compartir"
+                setOnClickListener { compartir(v) }
+                addView(icono(R.drawable.ic_compartir, FONDO), LinearLayout.LayoutParams(dp(34), dp(34)))
+                addView(texto("Compartir", 22f, 820, 112, FONDO), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                    .apply { leftMargin = dp(14) })
+            }, LinearLayout.LayoutParams(0, dp(84), 1f))
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 24))
     }
 
     private fun pantallaError(e: Estado.Error): View = columna().apply {
