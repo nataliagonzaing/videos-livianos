@@ -10,6 +10,11 @@ esperar() {  # $1 = texto buscado, $2 = segundos
   for _ in $(seq "$(($2 / 3))"); do
     X=$(pantalla)
     grep -q "$1" <<<"$X" && return 0
+    # El emulador a veces muestra "no responde" en sus propias apps: se espera y se sigue
+    if grep -q "isn.t responding" <<<"$X"; then
+      c=$(tr '>' '\n' <<<"$X" | grep 'text="Wait"' | grep -oE 'bounds="[^"]+"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ')
+      read -r a b x y <<<"$c"; [ -n "$y" ] && adb shell input tap $(((a + x) / 2)) $(((b + y) / 2))
+    fi
     if grep -q "Copiar el error\|Reintentar" <<<"$X"; then break; fi
     sleep 3
   done
