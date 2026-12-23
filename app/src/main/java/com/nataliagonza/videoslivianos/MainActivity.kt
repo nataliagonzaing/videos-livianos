@@ -162,6 +162,14 @@ class MainActivity : Activity() {
                 .show()
             return
         }
+        if (!opciones.getBoolean("explicado", false)) {
+            opciones.edit().putBoolean("explicado", true).apply()
+            AlertDialog.Builder(this)
+                .setMessage("Si en el próximo cartel elegís \"Una sola app\", la solapa no sale en el video. Con \"Pantalla completa\" se graba todo, también la solapa.")
+                .setPositiveButton("Entendido") { _, _ -> grabar(true) }
+                .show()
+            return
+        }
         startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), CAPTURA)
     }
 

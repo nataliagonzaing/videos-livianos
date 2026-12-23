@@ -12,6 +12,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
@@ -117,9 +119,16 @@ class Grabadora(
             .build()
         val buffer = maxOf(AudioRecord.getMinBufferSize(MUESTRAS, AudioFormat.CHANNEL_IN_STEREO,
             AudioFormat.ENCODING_PCM_16BIT), BLOQUE * 4) * 2
-        if (conVoz) microfono += AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.MIC)
-            .setAudioFormat(formato).setBufferSizeInBytes(buffer).build()
+        if (conVoz) {
+            // Fuente de "llamada": el celular ya le aplica su filtro de ruido y de eco
+            val voz = AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(formato).setBufferSizeInBytes(buffer).build()
+            // Y por si acaso, los filtros de Android encendidos a mano
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(voz.audioSessionId)?.enabled = true
+            if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(voz.audioSessionId)?.enabled = true
+            microfono += voz
+        }
         if (conSonido) {
             val config = AudioPlaybackCaptureConfiguration.Builder(proyeccion)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)

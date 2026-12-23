@@ -221,15 +221,23 @@ class GrabacionService : Service() {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "Mover o esconder"
         }
+        /** Achicada: solo una rayita finita y transparente, para que casi no salga en el video. */
+        private val barrita = View(c).apply {
+            setBackgroundColor(ROSA)
+            alpha = 0.35f
+            visibility = View.GONE
+            contentDescription = "Mostrar controles"
+        }
         private val raiz = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply {
-                setColor(0x80170E25.toInt())
-                setStroke(dp(2), 0x73FB0783)
-            }
             addView(rayitas, LinearLayout.LayoutParams(dp(56), dp(36)))
             addView(contenido)
+            addView(barrita, LinearLayout.LayoutParams(dp(5), dp(64)))
+        }
+        private val fondo = GradientDrawable().apply {
+            setColor(0x80170E25.toInt())
+            setStroke(dp(2), 0x73FB0783)
         }
         private val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -240,22 +248,38 @@ class GrabacionService : Service() {
             gravity = Gravity.TOP or Gravity.END
             y = dp(250)
         }
+        private val achicar = Runnable { achicada(true) }
 
         private fun icono(recurso: Int, color: Int, nombre: String, accion: () -> Unit) = ImageView(c).apply {
             setImageResource(recurso)
             setColorFilter(color)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = nombre
-            setOnClickListener { accion() }
+            setOnClickListener { accion(); despertar() }
+        }
+
+        private fun achicada(si: Boolean) {
+            rayitas.visibility = if (si) View.GONE else View.VISIBLE
+            contenido.visibility = rayitas.visibility
+            barrita.visibility = if (si) View.VISIBLE else View.GONE
+            raiz.background = if (si) null else fondo
+            if (!si) despertar()
+        }
+
+        /** Cada vez que la tocás, se queda visible unos segundos y después se achica sola. */
+        private fun despertar() {
+            principal.removeCallbacks(achicar)
+            principal.postDelayed(achicar, 4000)
         }
 
         init {
+            raiz.background = fondo
             var inicioY = 0f
             var posicion = 0
             var movida = false
-            rayitas.setOnTouchListener { v, e ->
+            val arrastrar = View.OnTouchListener { v, e ->
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { inicioY = e.rawY; posicion = params.y; movida = false }
+                    MotionEvent.ACTION_DOWN -> { inicioY = e.rawY; posicion = params.y; movida = false; principal.removeCallbacks(achicar) }
                     MotionEvent.ACTION_MOVE -> {
                         val d = e.rawY - inicioY
                         if (abs(d) > dp(6)) movida = true
@@ -264,17 +288,22 @@ class GrabacionService : Service() {
                             ventanas.updateViewLayout(raiz, params)
                         }
                     }
-                    MotionEvent.ACTION_UP -> if (!movida) {
-                        v.performClick()
-                        // Escondida queda solo la franja con las rayitas
-                        contenido.visibility = if (contenido.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    MotionEvent.ACTION_UP -> {
+                        if (!movida) v.performClick()
+                        // Un toque en la rayita la agranda; un toque en las rayitas de arriba la achica
+                        if (!movida) achicada(v === rayitas) else despertar()
                     }
                 }
                 true
             }
+            rayitas.setOnTouchListener(arrastrar)
+            barrita.setOnTouchListener(arrastrar)
         }
 
-        fun mostrar() = ventanas.addView(raiz, params)
+        fun mostrar() {
+            ventanas.addView(raiz, params)
+            despertar()
+        }
 
         fun sacar() {
             try { ventanas.removeView(raiz) } catch (_: Exception) {}
