@@ -6,6 +6,9 @@ on:
     paths-ignore: ['**.md']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   emulador:
     runs-on: ubuntu-latest
@@ -36,7 +39,18 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          script: bash pruebas/emulador.sh
+          script: bash -c 'mkdir -p capturas; bash pruebas/emulador.sh > capturas/registro.txt 2>&1; s=$?; tail -60 capturas/registro.txt; exit $s'
+      # Deja las capturas y el registro en la rama "resultados", para revisarlos sin entrar a Actions
+      - name: Guardar resultados
+        if: always()
+        run: |
+          git config user.name "Natalia Gonza"
+          git config user.email "352919504+nataliagonzaing@users.noreply.github.com"
+          git checkout -q --orphan resultados
+          git rm -rqf --cached .
+          git add -f capturas
+          git commit -qm "Resultados de la prueba $GITHUB_RUN_NUMBER"
+          git push -qf origin resultados
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -73,6 +73,33 @@ adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainAct
 esperar "Elegir video" 30 || exit 1
 foto 11-historia
 
+# Grabar pantalla: permisos dados de antemano, como si ya los hubiera aceptado la usuaria
+adb shell pm grant $APP android.permission.RECORD_AUDIO
+adb shell appops set $APP SYSTEM_ALERT_WINDOW allow
+adb shell am start -W -n $APP/.MainActivity
+esperar 'content-desc="Grabar pantalla"' 30 || exit 1
+tocar 'content-desc="Grabar pantalla"'
+esperar 'content-desc="Grabar"' 30 || exit 1
+foto 12-antes-de-grabar
+tocar 'content-desc="Grabar"'
+# Cartel de Android para grabar: elegir pantalla completa si pregunta, y empezar
+sleep 3
+X=$(pantalla)
+if grep -q 'A single app' <<<"$X"; then tocar 'text="A single app"'; sleep 2; tocar 'text="Entire screen"'; sleep 2; fi
+for b in 'text="Start"' 'text="Start now"' 'text="START NOW"' 'text="Next"'; do
+  if pantalla | grep -q "$b"; then tocar "$b"; break; fi
+done
+sleep 3
+adb shell am start -a android.settings.SETTINGS
+sleep 5
+foto 13-grabando
+adb shell "am start -a detener -n $APP/.MainActivity"
+esperar "Empezar después" 60 || exit 1
+foto 14-grabado
+tocar "hasta 19 megas"
+esperar 'content-desc="Compartir"' 120 || exit 1
+foto 15-grabacion-guardada
+
 # YouTube suele bloquear a los servidores: se anota el resultado, pero no hace fallar la prueba
 adb shell "am start -a android.intent.action.SEND -t text/plain -n $APP/.MainActivity --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=jNQXAC9IVRw'"
 esperar "hasta 19 megas" 120 && echo "YouTube: previsualización OK"
@@ -81,6 +108,7 @@ adb logcat -d -s Videos:W | tail -20
 
 # Deja una miniatura de todas las capturas en el registro, para verlas sin bajar nada
 i=0; for c in $(ls capturas/[1-9]*.png | sort -V); do i=$((i + 1)); cp "$c" "servidor/c$i.png"; done
-ffmpeg -v error -y -i servidor/c%d.png -vf "scale=300:-2,tile=${i}x1" -frames:v 1 -q:v 5 servidor/hoja.jpg
+ffmpeg -v error -y -i servidor/c%d.png -vf "scale=300:-2,tile=6x$(( (i + 5) / 6 ))" -frames:v 1 -q:v 5 servidor/hoja.jpg
+cp servidor/hoja.jpg capturas/hoja.jpg
 echo "HOJA-INICIO"; base64 -w 1000 servidor/hoja.jpg; echo "HOJA-FIN"
 exit 0

@@ -13,7 +13,9 @@ import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.provider.Settings
 import android.provider.MediaStore
 import android.text.InputType
 import android.text.TextUtils
@@ -75,7 +77,8 @@ class MainActivity : Activity() {
             Tablero.estado is Estado.Recortar ->
                 Tablero.poner(Estado.Listo((Tablero.estado as Estado.Recortar).video))
             Tablero.estado is Estado.Cortar -> volverAElegir((Tablero.estado as Estado.Cortar).previa)
-            Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando -> moveTaskToBack(true)
+            Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando ||
+                Tablero.estado is Estado.Grabando -> moveTaskToBack(true)
             else -> inicio()
         }
     }
@@ -83,6 +86,10 @@ class MainActivity : Activity() {
     // ---------- Acciones ----------
 
     private fun recibir(i: Intent) {
+        if (i.action == GrabacionService.DETENER) {
+            GrabacionService.mandar(this, GrabacionService.DETENER)
+            return
+        }
         if (i.action != Intent.ACTION_SEND) return
         @Suppress("DEPRECATION")
         val video = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
@@ -105,6 +112,81 @@ class MainActivity : Activity() {
     override fun onActivityResult(pedido: Int, resultado: Int, datos: Intent?) {
         super.onActivityResult(pedido, resultado, datos)
         if (pedido == ELEGIR && resultado == RESULT_OK) datos?.data?.let(::abrirDelCelular)
+        if (pedido == CAPTURA) {
+            if (resultado != RESULT_OK || datos == null) return
+            GrabacionService.empezar(this, resultado, datos, grabarVoz, grabarSonido, grabarDestino)
+            // Vuelve a la pantalla de inicio del celular, para grabar lo que quieras
+            moveTaskToBack(true)
+        }
+    }
+
+    // ---------- Grabar pantalla ----------
+
+    private val opciones get() = getSharedPreferences("grabar", MODE_PRIVATE)
+    private var grabarVoz: Boolean
+        get() = opciones.getBoolean("voz", true)
+        set(v) = opciones.edit().putBoolean("voz", v).apply()
+    private var grabarSonido: Boolean
+        get() = opciones.getBoolean("sonido", false)
+        set(v) = opciones.edit().putBoolean("sonido", v).apply()
+    private var grabarDestino: Destino
+        get() = Destino.valueOf(opciones.getString("destino", Destino.DISCORD.name)!!)
+        set(v) = opciones.edit().putString("destino", v.name).apply()
+
+    private fun abrirGrabar() {
+        when {
+            GrabacionService.grabadora != null -> Tablero.poner(Estado.Grabando)
+            Tablero.estado is Estado.Trabajando -> Toast.makeText(this, "Esperá a que termine", Toast.LENGTH_SHORT).show()
+            else -> Tablero.poner(Estado.Grabar)
+        }
+    }
+
+    /** Pide lo que falte, de a un paso: micrófono, solapa y, al final, la captura de Android. */
+    private fun grabar(sinSolapa: Boolean = false) {
+        if ((grabarVoz || grabarSonido) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROFONO)
+            return
+        }
+        pedirAvisos()
+        if (!sinSolapa && !Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setMessage("Para ver la solapa con pausa y detener encima de otras apps, habilitá \"Mostrar sobre otras apps\". Después volvé y tocá Grabar.")
+                .setPositiveButton("Habilitar") { _, _ ->
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {
+                        grabar(true)
+                    }
+                }
+                .setNegativeButton("Sin solapa") { _, _ -> grabar(true) }
+                .show()
+            return
+        }
+        startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), CAPTURA)
+    }
+
+    override fun onRequestPermissionsResult(pedido: Int, permisos: Array<out String>, resultados: IntArray) {
+        super.onRequestPermissionsResult(pedido, permisos, resultados)
+        if (pedido != MICROFONO) return
+        if (resultados.firstOrNull() == PackageManager.PERMISSION_GRANTED) grabar()
+        else Toast.makeText(this, "Sin permiso del micrófono, apagá Tu voz y Sonido", Toast.LENGTH_LONG).show()
+    }
+
+    /** "Mostrar toques" está en las opciones de desarrollador de Android: la app solo puede llevarte ahí. */
+    private fun abrirToques() {
+        val desarrollador = Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        if (desarrollador) {
+            Toast.makeText(this, "Buscá \"Mostrar toques\" y activalo", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage("Primero hay que activar las opciones de desarrollador: en \"Información del teléfono\" tocá 7 veces \"Número de compilación\". Después volvé y tocá de nuevo Mostrar toques.")
+            .setPositiveButton("Ir") { _, _ ->
+                try { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) } catch (_: Exception) {}
+            }
+            .setNegativeButton("Ahora no", null)
+            .show()
     }
 
     private fun abrirDelCelular(uri: Uri) {
@@ -288,6 +370,8 @@ class MainActivity : Activity() {
             is Estado.Recortar -> pantallaRecortar(e)
             is Estado.Cortar -> pantallaCortar(e)
             is Estado.Afuera -> pantallaAfuera(e)
+            is Estado.Grabar -> pantallaGrabar()
+            is Estado.Grabando -> pantallaGrabando()
             is Estado.Error -> pantallaError(e)
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
@@ -301,6 +385,16 @@ class MainActivity : Activity() {
                 .apply { background = panel() },
                 LinearLayout.LayoutParams(dp(60), MATCH_PARENT).apply { leftMargin = dp(10) })
         }, caja(MATCH_PARENT, 60, 32))
+        col.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(PANEL); setStroke(dp(2), ROSA) }
+            isClickable = true
+            contentDescription = "Grabar pantalla"
+            setOnClickListener { abrirGrabar() }
+            addView(icono(R.drawable.ic_grabar, ROSA), LinearLayout.LayoutParams(dp(26), dp(26)))
+            addView(texto(if (GrabacionService.grabadora != null) "Grabando…" else "Grabar pantalla", 19f, 820, 112),
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(14) })
+        }, caja(MATCH_PARENT, 72, 14))
         val todos = historial.lista()
         val videos = if (soloFavoritos) todos.filter { it.favorito } else todos
         if (todos.isNotEmpty()) col.addView(LinearLayout(this).apply {
@@ -596,6 +690,101 @@ class MainActivity : Activity() {
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 24))
     }
 
+    private fun pantallaGrabar(): View = ScrollView(this).apply {
+        isFillViewport = true
+        addView(columna().apply {
+            addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { inicio() }) })
+            addView(texto("Grabar pantalla", 32f, 860, 118), caja(MATCH_PARENT, WRAP_CONTENT, 12))
+            fun interruptor(recurso: Int, nombre: String, prendido: Boolean, cambiar: () -> Unit) = columna(0).apply {
+                gravity = Gravity.CENTER
+                isClickable = true
+                isSelected = prendido
+                contentDescription = "$nombre, ${if (prendido) "encendido" else "apagado"}"
+                background = GradientDrawable().apply {
+                    setColor(if (prendido) ROSA else PANEL)
+                    setStroke(dp(2), if (prendido) ROSA else LINEA)
+                }
+                setOnClickListener { cambiar(); dibujar(Tablero.estado) }
+                val color = if (prendido) FONDO else CLARO
+                addView(icono(recurso, color), LinearLayout.LayoutParams(dp(38), dp(38)))
+                addView(texto(nombre, 16f, 750, 108, color), caja(WRAP_CONTENT, WRAP_CONTENT, 8))
+            }
+            addView(LinearLayout(context).apply {
+                addView(interruptor(R.drawable.ic_voz, "Tu voz", grabarVoz) { grabarVoz = !grabarVoz },
+                    LinearLayout.LayoutParams(0, dp(124), 1f))
+                addView(interruptor(R.drawable.ic_sonido, "Sonido", grabarSonido) { grabarSonido = !grabarSonido },
+                    LinearLayout.LayoutParams(0, dp(124), 1f).apply { leftMargin = dp(12) })
+            }, caja(MATCH_PARENT, WRAP_CONTENT, 24))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = panel()
+                isClickable = true
+                contentDescription = "Mostrar toques"
+                setOnClickListener { abrirToques() }
+                setPadding(dp(16), 0, dp(16), 0)
+                addView(icono(R.drawable.ic_toques, SUAVE), LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(texto("Mostrar toques", 16f, 650), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                    .apply { leftMargin = dp(14) })
+                addView(texto("Activar", 16f, 750, color = ROSA))
+            }, caja(MATCH_PARENT, 64, 12))
+            addView(LinearLayout(context).apply {
+                Destino.values().forEachIndexed { i, d ->
+                    val elegido = grabarDestino == d
+                    addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER
+                        isClickable = true
+                        isSelected = elegido
+                        contentDescription = "${d.nombre}, hasta ${d.megas} megas"
+                        background = GradientDrawable().apply { setColor(PANEL); setStroke(dp(2), if (elegido) ROSA else LINEA) }
+                        setOnClickListener { grabarDestino = d; dibujar(Tablero.estado) }
+                        addView(iconoDestino(d), LinearLayout.LayoutParams(dp(28), dp(28)))
+                        addView(texto("${d.megas} MB", 16f, 750), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                            .apply { leftMargin = dp(10) })
+                    }, LinearLayout.LayoutParams(0, dp(64), 1f).apply { if (i == 1) leftMargin = dp(12) })
+                }
+            }, caja(MATCH_PARENT, WRAP_CONTENT, 24))
+            addView(resorte())
+            addView(botonGrande(R.drawable.ic_grabar, "Grabar") { grabar() }, caja(MATCH_PARENT, 96, 24, 24))
+        })
+    }
+
+    /** Si abrís la app mientras grabás. */
+    private fun pantallaGrabando(): View = columna().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        val g = GrabacionService.grabadora
+        if (g == null) {
+            post { inicio() }
+            return@apply
+        }
+        addView(resorte())
+        val tiempo = texto(GrabacionService.reloj(g.segundos()), 76f, 880, 120).apply { fontFeatureSettings = "tnum" }
+        val peso = texto("", 18f, 600, color = SUAVE)
+        addView(icono(R.drawable.ic_grabar, ROSA), LinearLayout.LayoutParams(dp(28), dp(28)))
+        addView(tiempo, caja(WRAP_CONTENT, WRAP_CONTENT, 12))
+        addView(peso, caja(WRAP_CONTENT, WRAP_CONTENT, 4))
+        val pausa = boton(R.drawable.ic_pausa, "Pausar") {}
+        pausa.setOnClickListener { if (g.pausada) g.seguir() else g.pausar() }
+        val tic = object : Runnable {
+            override fun run() {
+                if (GrabacionService.grabadora !== g) return
+                tiempo.text = GrabacionService.reloj(g.segundos())
+                peso.text = "%.1f MB de %d MB".format(Locale("es", "AR"), g.bytes / 1e6, GrabacionService.limite / 1_000_000)
+                pausa.setImageResource(if (g.pausada) R.drawable.ic_grabar else R.drawable.ic_pausa)
+                pausa.contentDescription = if (g.pausada) "Seguir" else "Pausar"
+                postDelayed(this, 500)
+            }
+        }
+        post(tic)
+        addView(resorte())
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            addView(pausa.apply { background = panel() }, LinearLayout.LayoutParams(dp(84), dp(84)))
+            addView(boton(R.drawable.ic_detener, "Detener") { GrabacionService.mandar(context, GrabacionService.DETENER) }
+                .apply { setBackgroundColor(ROSA); setColorFilter(FONDO) },
+                LinearLayout.LayoutParams(dp(84), dp(84)).apply { leftMargin = dp(16) })
+        }, caja(MATCH_PARENT, WRAP_CONTENT, 16, 32))
+    }
+
     private fun pantallaAfuera(e: Estado.Afuera): View = columna().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         addView(LinearLayout(context).apply { addView(boton(R.drawable.ic_volver, "Volver") { inicio() }) },
@@ -761,5 +950,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val ELEGIR = 2
+        const val CAPTURA = 3
+        const val MICROFONO = 4
     }
 }

@@ -12,6 +12,8 @@ App para Android que descarga un video desde su enlace y lo deja listo para mand
 
 También abre videos que ya estén en el celular: tocá el ícono de la claqueta, o compartilos desde la galería. Sirve para lo que no se puede bajar con el enlace, como Reddit o las historias de Instagram.
 
+Para grabar la pantalla, tocá **Grabar pantalla**: elegís si va tu voz y el sonido del celular, y mientras grabás queda una solapa traslúcida al costado con pausa y detener.
+
 Con la tijera podés quedarte con un pedazo, antes de bajar el video o después.
 
 | Destino  | Peso máximo |
