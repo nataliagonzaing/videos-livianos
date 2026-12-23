@@ -76,6 +76,8 @@ foto 11-historia
 # Grabar pantalla: permisos dados de antemano, como si ya los hubiera aceptado la usuaria
 adb shell pm grant $APP android.permission.RECORD_AUDIO
 adb shell appops set $APP SYSTEM_ALERT_WINDOW allow
+adb shell input keyevent KEYCODE_BACK
+sleep 2
 adb shell am start -W -n $APP/.MainActivity
 esperar 'content-desc="Grabar pantalla"' 30 || exit 1
 tocar 'content-desc="Grabar pantalla"'
