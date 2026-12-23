@@ -498,7 +498,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(texto(p.titulo, 21f, 780, 110).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (p.segundos > 1) addView(boton(R.drawable.ic_tijera, "Recortar") { bajarParaCortar(p) },
+            addView(boton(R.drawable.ic_tijera, "Recortar") { bajarParaCortar(p) },
                 LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(12) })
         }, caja(MATCH_PARENT, WRAP_CONTENT, 16))
         addView(resorte())
