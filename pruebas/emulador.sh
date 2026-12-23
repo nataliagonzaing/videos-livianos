@@ -97,7 +97,7 @@ for b in 'text="Start"' 'text="Start now"' 'text="START NOW"' 'text="Next"'; do
   if pantalla | grep -q "$b"; then tocar "$b"; break; fi
 done
 sleep 3
-adb shell am start -a android.settings.SETTINGS
+adb shell input keyevent KEYCODE_HOME
 sleep 5
 foto 13-grabando
 adb shell "am start -a detener -n $APP/.MainActivity"
