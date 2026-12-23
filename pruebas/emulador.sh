@@ -91,7 +91,7 @@ foto 12-antes-de-grabar
 tocar 'content-desc="Grabar"'
 # Cartel de Android para grabar: elegir pantalla completa si pregunta, y empezar
 sleep 3
-if pantalla | grep -q 'text="Entendido"'; then tocar 'text="Entendido"'; sleep 3; fi
+if pantalla | grep -qi 'text="Entendido"'; then tocar 'text="ENTENDIDO"'; sleep 3; fi
 X=$(pantalla)
 if grep -q 'A single app' <<<"$X"; then tocar 'text="A single app"'; sleep 2; tocar 'text="Entire screen"'; sleep 2; fi
 for b in 'text="Start"' 'text="Start now"' 'text="START NOW"' 'text="Next"'; do
