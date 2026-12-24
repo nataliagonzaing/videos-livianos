@@ -78,7 +78,7 @@ class MainActivity : Activity() {
                 Tablero.poner(Estado.Listo((Tablero.estado as Estado.Recortar).video))
             Tablero.estado is Estado.Cortar -> volverAElegir((Tablero.estado as Estado.Cortar).previa)
             Tablero.estado is Estado.Inicio || Tablero.estado is Estado.Trabajando ||
-                Tablero.estado is Estado.Grabando -> moveTaskToBack(true)
+                Tablero.estado is Estado.Grabando || Tablero.estado is Estado.Guardando -> moveTaskToBack(true)
             else -> inicio()
         }
     }
@@ -380,6 +380,12 @@ class MainActivity : Activity() {
             is Estado.Afuera -> pantallaAfuera(e)
             is Estado.Grabar -> pantallaGrabar()
             is Estado.Grabando -> pantallaGrabando()
+            is Estado.Guardando -> columna().apply {
+                addView(resorte())
+                addView(VistaV(context).apply { latiendo = true; contentDescription = "Guardando la grabación" },
+                    caja(MATCH_PARENT, 200, 0))
+                addView(resorte())
+            }
             is Estado.Error -> pantallaError(e)
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }

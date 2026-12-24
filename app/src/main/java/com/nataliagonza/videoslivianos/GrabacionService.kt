@@ -107,6 +107,8 @@ class GrabacionService : Service() {
         solapa?.sacar()
         solapa = null
         val video = archivo!!
+        Tablero.poner(Estado.Guardando)
+        abrirApp()
         thread {
             g.terminar()
             val previa = describir(video)
@@ -222,18 +224,19 @@ class GrabacionService : Service() {
             contentDescription = "Mover o esconder"
         }
         /** Achicada: solo una rayita finita y transparente, para que casi no salga en el video. */
-        private val barrita = View(c).apply {
-            setBackgroundColor(ROSA)
-            alpha = 0.35f
+        // Se ve una línea finita, pero se puede tocar en una franja mucho más ancha
+        private val barrita = LinearLayout(c).apply {
+            gravity = Gravity.END
             visibility = View.GONE
             contentDescription = "Mostrar controles"
+            addView(View(c).apply { setBackgroundColor(ROSA); alpha = 0.4f }, LinearLayout.LayoutParams(dp(5), dp(96)))
         }
         private val raiz = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(rayitas, LinearLayout.LayoutParams(dp(56), dp(36)))
             addView(contenido)
-            addView(barrita, LinearLayout.LayoutParams(dp(5), dp(64)))
+            addView(barrita, LinearLayout.LayoutParams(dp(40), dp(96)))
         }
         private val fondo = GradientDrawable().apply {
             setColor(0x80170E25.toInt())

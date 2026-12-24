@@ -20,6 +20,7 @@ import android.os.Looper
 import android.view.Surface
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /**
@@ -121,9 +122,11 @@ class Grabadora(
             AudioFormat.ENCODING_PCM_16BIT), BLOQUE * 4) * 2
         if (conVoz) {
             // Fuente de "llamada": el celular ya le aplica su filtro de ruido y de eco
+            val mono = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(MUESTRAS).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
             val voz = AudioRecord.Builder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                .setAudioFormat(formato).setBufferSizeInBytes(buffer).build()
+                .setAudioFormat(mono).setBufferSizeInBytes(buffer).build()
             // Y por si acaso, los filtros de Android encendidos a mano
             if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(voz.audioSessionId)?.enabled = true
             if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(voz.audioSessionId)?.enabled = true
@@ -152,18 +155,28 @@ class Grabadora(
 
     /** Lee las fuentes de sonido, las suma y se las pasa al compresor de audio. */
     private fun leerAudio(codec: MediaCodec) {
-        val muestras = BLOQUE * 2 // estéreo
-        val partes = microfono.map { ShortArray(muestras) }
+        val muestras = BLOQUE * 2 // estéreo: izquierda y derecha intercaladas
+        val canales = microfono.map { it.channelCount }
+        val partes = microfono.mapIndexed { i, _ -> ShortArray(BLOQUE * canales[i]) }
         val suma = ShortArray(muestras)
         var escritas = 0L
         while (!terminando) {
-            val leidas = microfono.mapIndexed { i, r -> r.read(partes[i], 0, muestras, AudioRecord.READ_BLOCKING) }
+            // Cada fuente entrega la misma cantidad de "cuadros" de sonido
+            val cuadros = microfono.mapIndexed { i, r ->
+                r.read(partes[i], 0, BLOQUE * canales[i], AudioRecord.READ_BLOCKING) / canales[i]
+            }
             if (pausada) continue
-            val n = leidas.filter { it > 0 }.minOrNull() ?: continue
-            for (k in 0 until n) {
-                var s = 0
-                for (p in partes) s += p[k]
-                suma[k] = s.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            val c = cuadros.filter { it > 0 }.minOrNull() ?: continue
+            val n = c * 2
+            for (k in 0 until c) {
+                var izq = 0
+                var der = 0
+                partes.forEachIndexed { i, p ->
+                    // La voz viene en mono: va igual a los dos lados
+                    if (canales[i] == 1) { izq += p[k]; der += p[k] } else { izq += p[2 * k]; der += p[2 * k + 1] }
+                }
+                suma[2 * k] = izq.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                suma[2 * k + 1] = der.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
             val tiempo = escritas * 1_000_000 / MUESTRAS
             escribir(codec, suma, n, tiempo, false)
@@ -177,7 +190,7 @@ class Grabadora(
         if (i < 0) return
         val b = codec.getInputBuffer(i)!!
         b.clear()
-        b.asShortBuffer().put(datos, 0, n)
+        b.order(ByteOrder.nativeOrder()).asShortBuffer().put(datos, 0, n)
         codec.queueInputBuffer(i, 0, n * 2, tiempo, if (fin) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
     }
 

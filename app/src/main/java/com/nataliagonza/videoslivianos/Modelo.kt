@@ -57,6 +57,7 @@ sealed class Estado {
     class Afuera(val url: String, val pagina: String, val mensaje: String, val consejo: String) : Estado()
     object Grabar : Estado()
     object Grabando : Estado()
+    object Guardando : Estado()
     class Error(val mensaje: String, val detalle: String, val url: String?) : Estado()
 }
 
